@@ -1,6 +1,6 @@
 # dsh-usage-panel-plus — 项目交接文档（HANDOFF）
 
-> 最后更新：2026-12-17 · 当前版本 **0.2.1**（本地已构建、已提交、已同步本机；tag / Release / 市场 PR 待发）· v0.2.0 已发布并安装
+> 最后更新：2026-12-17 · 当前版本 **0.2.1** · 交接时状态：已发布并安装（tag `v0.2.1` / Release id 486457670；市场 PR #24026 已更新为 0.2.1，CI 排队中；npm 未发布）
 >
 > 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
 
@@ -30,14 +30,17 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
-- **0.2.1（未发布，本地已部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。`main` 已推送（`cf7c300`）；尚未打 tag / 更新市场 PR / 发布 0.2.1。
-- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843` 与 0.2.1 修复提交 `cf7c300`（已推送至 origin/main）；工作树干净。
+- **0.2.1（已发布并部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。
+  - **tag**：`v0.2.1` 已推（指向 `9666ea8`，annotated tag `a69fc43`）；CI workflow `release` run `50069461543` 成功。
+  - **GitHub Release**：id `486457670`，名称 `dsh-usage-panel-plus 0.2.1`，正文已 PATCH 为 0.2.1 修复说明；资产 `dsh-usage-panel-plus-0.2.1.tgz` **1,211,374 B / sha256 `ee28a8fe5b4a904d1901910d6e3f9469d3b8c7fdc6bc4677ecdbe79fc811765d`**。已下载核对 digest 一致，解包后 `lib/index.js`、`lib/client.js`、`lib/client-registry.js` 与本地构建逐字节相同（`package.json` 仅差 pnpm pack 自动去掉的 `prepublishOnly`）。
+  - **市场（awesome-dsh-plugin）**：PR [#24026](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24026) 仍 open / mergeable（`mergeable_state=unstable` 是 `check` 排队中），标题与正文已改为 0.2.1；分支 `update-usage-panel-plus-0.2.0` 已 force 更新到 `b59fbb3`，`tarball:` 指向 `releases/download/v0.2.1/dsh-usage-panel-plus-0.2.1.tgz`（diff 相对 upstream main 仍为 1 文件 +1−1；合并前市场条目仍指向 0.1.3）。
+- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843`、0.2.1 修复提交 `cf7c300`、交接状态 `9666ea8` 与 0.2.1 发布状态文档提交（均已推送 origin/main）；工作树干净。
 - **tag**：`v0.2.0` 已推。
 - **GitHub Release**：`v0.2.0`，Release id `486404612`，由仓库自带 `.github/workflows/release.yml` 在推 tag 后自动创建并上传资产；之后已用 PATCH 更新正文。
   - 资产：`dsh-usage-panel-plus-0.2.0.tgz`，**1,210,764 B**，sha256 `3f81d8e5e02704a37c9a3455857099f35a4827917086229940da1f75b44032c5`
   - 已验证：解包后的 `lib/index.js`（88,707 B）与 `lib/client.js`（211,753 B）和本地构建**逐字节相同**。
 - **市场（awesome-dsh-plugin）**：PR [#24026](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24026)（open / mergeable），只把 `data/plugins/SilverIodide42__dsh-usage-panel-plus.yml` 的 `tarball:` 指向 v0.2.0；0.1.3 的 PR #16862 已合并。合并前市场条目仍指向 0.1.3。
-- **本机 profile**：`package.json` / `dsh.plugin.json` / `lib/**` 已同步 0.2.0，与仓库逐字节一致；当前运行中的宿主已加载 0.2.0（本轮改了宿主半，重启过一次）。
+- **本机 profile**：`package.json` / `dsh.plugin.json` / `lib/**` 已同步 0.2.1，与仓库逐字节一致；0.2.1 只改了客户端半（`lib/client.js`、`lib/client-registry.js`），宿主半 `lib/index.js` 与 0.2.0 相同，无需重启 DSH，刷新页面即生效。
 - **npm**：未发布。本机无 npm 登录凭据，且包名 `dsh-usage-panel-plus` 在 npm 未被占用；需要用户本人先 `npm login`（不要在对话里要 token），再跑 `tools\publish-npm.ps1`。
 
 ### 版本历史
@@ -97,7 +100,7 @@ $env:PATH="$nodeDir;$env:PATH"
 # 2) 实机 API（读取当前 DSH_WEB_URL；端口每次重启漂移）
 & $node tools\verify-live.mjs
 # 3) 独立日志重算（oracle）与对比
-& $node tools/usage-panel-verify/oracle.mjs --out reports/usage-status-YYYYMMDD/oracle.json
+& $node tools/usage-panel-verify/oracle.mjs --out reports/usage-status-<YYYYMMDD>/oracle.json
 # 4) 实机 GUI 设计校验（16 项：明/暗主题、1440/390 无横向溢出、卡片/区块样式、active chip 等）
 $env:DSH_WEB_URL='http://127.0.0.1:<port>'
 & $node tools/usage-panel-verify/verify-design.mjs
