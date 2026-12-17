@@ -1,0 +1,145 @@
+# dsh-usage-panel-plus — 项目交接文档（HANDOFF）
+
+> 最后更新：2026-12-17 · 当前版本 **0.2.0** · 交接时状态：已发布、本机已安装、市场 PR 待合并
+>
+> 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
+
+## 1. 一句话说清这是什么
+
+DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQin 的 `dsh-usage-statistics-panel`（MIT），包名 `dsh-usage-panel-plus`，与上游并存不冲突。
+它读取 DSH 会话日志，按日/小时/模型/供应商/会话统计 Token、请求、轮次、缓存命中率，并提供趋势图、热力图、环形图、CSV 导出和输入区底部统计条增强。
+
+## 2. 关键位置
+
+| 用途 | 路径 |
+|---|---|
+| **源码仓库（工作树）** | `D:\System\文档\deepseek-harness\default-workspace\tools\usage-panel-publish\`（git，分支 `main`） |
+| 本机已装包 | `C:\Users\ZYY\.dsh\profiles\desktop\node_modules\dsh-usage-panel-plus\`（`file:` 依赖） |
+| 数据存储（4 表） | `C:\Users\ZYY\.dsh\storages\usage_panel_plus.json`（`days` / `hours` / `sessions` / `session_meta` + `global` 游标） |
+| 旧库（只读历史） | `C:\Users\ZYY\.dsh\storages\usage_history.json`（2026-11-09 停更，已一次性导入） |
+| 会话原始日志 | `C:\Users\ZYY\.dsh\sessions\<workspace-key>\<session-id>\session.v4.jsonl.zstd`（多帧 zstd） |
+| 独立对账/验证工具 | `tools\usage-panel-verify\`（oracle.mjs / compare.mjs / verify-design.mjs / shot-panel.mjs / run-all.mjs 等） |
+| 实时 API 探针 | `tools\verify-live.mjs` |
+| 宿主重启脚本 | `tools\restart-host.ps1` |
+| 市场 PR 脚本 | `tools\update-awesome-020.mjs`（当前版本用；0.1.3 的是 `update-awesome-013.mjs`） |
+| Release 辅助 | `tools\gh-release-panel.mjs` |
+| npm 发布脚本 | `tools\publish-npm.ps1`（`-Check` 检查登录状态；需要用户本人 `npm login`） |
+| 实机截图与验证报告 | `reports\usage-ui-shots\`（`v02-light.png` / `v02-dark.png` / `v02-narrow.png` / `verify-design.json`） |
+| 历史语义审计报告 | `reports\usage-semantics-20261113\`、`reports\usage-status-20261119\` |
+| 工作区记忆 | `AGENTS.md`「近期状态」2026-12-17 条目（含更详细的坑与数字） |
+
+## 3. 当前发布状态（交接时）
+
+- **git**：`main` HEAD = `2fb92f7 feat: DSH-native visual refresh and store write hardening (0.2.0)`；工作树干净。
+- **tag**：`v0.2.0` 已推。
+- **GitHub Release**：`v0.2.0`，Release id `486404612`，由仓库自带 `.github/workflows/release.yml` 在推 tag 后自动创建并上传资产；之后已用 PATCH 更新正文。
+  - 资产：`dsh-usage-panel-plus-0.2.0.tgz`，**1,210,764 B**，sha256 `3f81d8e5e02704a37c9a3455857099f35a4827917086229940da1f75b44032c5`
+  - 已验证：解包后的 `lib/index.js`（88,707 B）与 `lib/client.js`（211,753 B）和本地构建**逐字节相同**。
+- **市场（awesome-dsh-plugin）**：PR [#24026](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24026)（open / mergeable），只把 `data/plugins/SilverIodide42__dsh-usage-panel-plus.yml` 的 `tarball:` 指向 v0.2.0；0.1.3 的 PR #16862 已合并。合并前市场条目仍指向 0.1.3。
+- **本机 profile**：`package.json` / `dsh.plugin.json` / `lib/**` 已同步 0.2.0，与仓库逐字节一致；当前运行中的宿主已加载 0.2.0（本轮改了宿主半，重启过一次）。
+- **npm**：未发布。本机无 npm 登录凭据，且包名 `dsh-usage-panel-plus` 在 npm 未被占用；需要用户本人先 `npm login`（不要在对话里要 token），再跑 `tools\publish-npm.ps1`。
+
+### 版本历史
+
+| 版本 | 内容 |
+|---|---|
+| 0.1.1 | 独立身份、lib 入库、纯 MIT LICENSE + NOTICE 派生说明 |
+| 0.1.2 | 修复 NaN 永久污染、标题调用缺 hour 键、`liveMarked` 泄漏、旧库导入坏行致命；旧库导入改为只写缺失 key（冲突保留目标行）；启动不再因 ready 标记跳过 unseen 回扫 |
+| 0.1.3 | 启动后每 5 分钟补扫（`catchUpIntervalMs`，0 关闭）；跨进程静默门限（`quietMs` 默认 120 s，log mtime 判活）；状态接口加 `pendingSessions` / `recordFailures` |
+| **0.2.0** | DSH 原生视觉（圆角/卡片底色/分段控件/图标磁贴/区块卡片/悬停列高亮/深色跟随 `body[data-ds-dark-theme]`/窄屏修复）；后端：每行写串行化（修并发新建行丢样本）、`readJsonBody` 多字节分块解码、compaction 令牌归一化 |
+
+## 4. 开发环境与常用命令
+
+- **自带 Node 24**：`C:\Users\ZYY\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\node\bin\node.exe`（v24.22.3）
+- **自带 pnpm**：`...\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.cjs`（v11.28.5）
+- 运行 vitest / 构建前把 Node 24 的 `bin` 目录放到 `PATH` 最前（PATH 里的 node 是 v26，也行，但插件宿主用自带 Node 24；经验是统一用自带 Node）。
+- 在本仓库根 `tools\usage-panel-publish\` 执行：
+
+```powershell
+$nodeDir='C:\Users\ZYY\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\node\bin'
+$node="$nodeDir\node.exe"
+$pnpm='C:\Users\ZYY\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.cjs'
+$env:PATH="$nodeDir;$env:PATH"
+& $node $pnpm install --frozen-lockfile      # 仅在仓库 node_modules 缺失时；绝不在 profile 里跑 pnpm install
+& $node $pnpm run typecheck                  # tsc --noEmit
+& $node $pnpm exec vitest run                # 全量测试：452 tests / 39 files
+& $node $pnpm run build                      # tsdown → lib/index.js、lib/client.js、lib/client-registry.js、lib/types/**
+```
+
+**注意**：`pnpm test` 脚本内部会再调 `pnpm`，在自带 Node 下有时找不到；分开跑 `vitest run` 与 `build` 最稳。`lib/` **必须提交**（`package.json` 没有 `prepare`，`.gitignore` 只忽略 `lib/**/*.map`）。
+
+## 5. 源码结构
+
+宿主半（ESM，改后需重启 DSH）：
+- `src/index.ts`：`apply()` 装配、`sharedStore` 全局单例、`/reset` 重建、`ensureHourHistory` / `ensureSessionHistory`、5 分钟补扫 tick
+- `src/collector.ts`：`UsageFold`（`(turn, step)` 去重、`compaction/summary`、`turn/end`、`step/start`/`llm/retry-started` 请求标记）、`UsageCollector`（live `session/event`、`session/disposed`、`llm/stream` title 调用、backfill/backfillHours/backfillSessions 共享 `scan()`、`refreshLogMtimes` / `logStillGrowing`）
+- `src/store.ts`：`UsageStore`（4 张表 + `global` 游标；`record`/`recordHours`/`recordSession`/`recordSessionTitle`；`serializeRow` 按行串行；`importLegacyOnce` 只写缺失 key；`reset` / `resetSessionsForRebuild`；zod schema `usageDayRowSchema` 等）
+- `src/routes.ts`：`POST /usage-panel-plus/api/{range,status,reset}`；`resolveRange`、`granularityOf`（today/3 按小时，其余按天）、`aggregateRange`（含 previous 对比窗口）
+- `src/query.ts`：`aggregateSamples`（总量 = input+output+cacheRead+cacheWrite；缓存率 = cacheRead / (cacheRead+input+cacheWrite)）、`aggregateSessionRows`
+- `src/wire.ts`：请求/响应类型、`readJsonBody`、`UsageError`、`writeJson/writeError`
+- `src/shared.ts`：`dayKey/hourKey/daysInRange/providerOf/modelNameOf/shiftDayKey`（零依赖，客户端也 import）
+- `src/trust-fence.ts`：路由信任围栏；`src/context-types.ts`：宿主契约镜像
+
+客户端半（React 18，改后刷新页面即生效）：
+- `src/client/index.tsx`：注册 locale、主面板（`UsageStatsPanelPage`，含返回按钮 + 页面标题）、插件详情页 slot、侧边栏 `sidebar.panellist` 入口、输入区 dock 覆盖（`StatsLineEnhanced` / `StatsActivityEntry` / `StatsUsageEntry`）、玻璃效果注册
+- `src/client/UsageStatsPanel.tsx`：主面板（范围选择、导出、自动刷新、两段确认重建、汇总卡、热力图、趋势图、模型/供应商环图+列表、会话用量、底部偏好开关）
+- `src/client/UsageStatsPanel.module.css`：全部样式（`--usage-*` 统一尺度 + DSH 令牌）
+- `src/client/SessionUsage.tsx`、`Donut.tsx`、`ChartTip.tsx`、`Deferred.tsx`、`format.ts`、`csv.ts`、`api.ts`（含 20 s TTL 缓存、`fetchRangeCached`、`rebuildStats`）、`locales.ts`（zh / en / zh-TW）、`StatsLineEnhanced.tsx` + `stats-line-core.ts` + `stats-line-state.ts`、`glass.ts`、`stat-dialog.ts`、`stats-icon.tsx`
+
+测试：`tests/` 共 39 个文件（452 项）。重点：`panel.spec.tsx`、`visual-scale.spec.ts`（样式尺度守卫）、`page-chrome.spec.ts`、`backend-hardening.spec.ts`、`routes.spec.ts`、`catch-up.spec.ts`、`store.spec.ts`、`store-sessions.spec.ts`、`collector*.spec.ts`、`query*.spec.ts`。
+
+## 6. 验证方法（改完必跑）
+
+```powershell
+# 1) 类型 + 全量测试 + 构建（见上）
+# 2) 实机 API（读取当前 DSH_WEB_URL；端口每次重启漂移）
+& $node tools\verify-live.mjs
+# 3) 独立日志重算（oracle）与对比
+& $node tools/usage-panel-verify/oracle.mjs --out reports/usage-status-YYYYMMDD/oracle.json
+# 4) 实机 GUI 设计校验（16 项：明/暗主题、1440/390 无横向溢出、卡片/区块样式、active chip 等）
+$env:DSH_WEB_URL='http://127.0.0.1:<port>'
+& $node tools/usage-panel-verify/verify-design.mjs
+```
+
+- 实机 GUI 校验用 `tools/usage-panel-publish/node_modules/playwright-core` + 系统 Chromium：`%LOCALAPPDATA%\ms-playwright\chromium-1234\chrome-win64\chrome.exe`。DSH 的 auth cookie 由 `.credentials.yaml` 的 `client-connection/browser-session` secret HMAC 生成（`verify-live.mjs` / `verify-design.mjs` 里有现成配方）。
+- **部署到本机 profile**：直接拷贝 `lib\index.js`、`lib\client.js`、`lib\client-registry.js`、`lib\types\*`、`package.json`、`dsh.plugin.json` 到 `profiles\desktop\node_modules\dsh-usage-panel-plus\` 对应位置；**改了宿主半必须重启 DSH**（`tools\restart-host.ps1`），重启后端口会变，从运行时 `DSH_WEB_URL` 读新地址。改了 client 只需刷新页面（或在 Playwright 里重新加载）。
+- 本轮实机结果：verify-design **16/16**；范围切换（30 天 → 7 天数值变化）与趋势图悬停 tooltip/列高亮正常，控制台 0 错误。
+
+## 7. 发布流程（下次发版照做）
+
+1. 改 `package.json` 与 `dsh.plugin.json` 的 `version`；`NOTICE.md` 的 `dsh-usage-panel-plus@x.y.z`；`README.md` / `README_EN.md` 里的 `@x.y.z` 与 tests 徽标/命令里的测试数；`docs/ENHANCEMENTS.md` 补新版本条目与测试数。
+2. `build` → `typecheck` → `vitest run` 全绿。
+3. `git add -A && git commit`（写清根因/改动/验证数字）。
+4. 推送：用凭据管理器里 `GitHub - https://api.github.com/SilverIodide42` 的 token 一次性 `git -c http.extraheader="Authorization: Basic <base64(user:token)>" push https://github.com/SilverIodide42/dsh-usage-panel-plus.git main:main`，再推 `vX.Y.Z:vX.Y.Z` tag（**不要**把 token 写进 remote / 不要向用户索要）。
+5. **推 tag 后仓库自带 release workflow 会自动建 Release 并上传资产**，不要 `POST /releases`（会 422 already_exists）；用 `PATCH /repos/SilverIodide42/dsh-usage-panel-plus/releases/<id>` 更新 `name` / `body`。
+6. 下载资产核对 sha256 与 GitHub `digest`，解包确认 `lib/index.js`、`lib/client.js` 与本地构建逐字节一致。
+7. 市场 PR：复制 `tools\update-awesome-020.mjs` 为新版本号改 `BRANCH` / `tarball` / 文案后运行（需要 `GH_PUBLISH_TOKEN` 环境变量，即上面的 token）。
+8. 同步本机 profile（见第 6 节）。
+
+## 8. 已知限制 / 待办（不是 bug，别重复排查）
+
+- **面板只统计本机 DSH 产生的调用**：脚本直连 provider（如 qwen-eval 评测脚本）、其他机器/工具、插件未运行时的 title 调用、日志已删除且未记录过的调用，都不在面板里；provider 后台是账号级总量，两者天然不等。
+- **会话用量维度只覆盖日志仍在的会话**；日志被删的会话 Token 仍计入日/小时总量（`sessionCount` 会小于实际），UI 已披露。历史日/小时表冲突（旧域覆盖缺陷遗留）无法安全自动合并。
+- **turn 计数仍有少量 live/重启边界缺口**（需持久高水位/turn 级去重）；Token 与请求数在 11-13 的实测中与 oracle 完全一致。
+- **`reasoningTokens`**：是 `outputTokens` 的子集，面板公式不加它是正确的；qwen-eval 网关不返回该字段。
+- 旧库 `usage_history.json` 自 2026-11-09 停更；面板现行数据在 `usage_panel_plus.json`。`days` 是主数；`hours` 只覆盖带小时位的样本，合计不等属正常。
+- **不能给每个 profile 都装本插件**：`@deepseek-ai/dsh-storage-json` 单进程写者、跨进程 last-write-wins、无跨进程锁；所以靠一个实例按日志补扫其他 profile 的会话（见 0.1.3）。
+- npm 发布未完成（缺用户 npm 登录）；市场条目以 awesome-dsh-plugin PR 为准。
+- 子代理审计在本轮因模型额度 429 失败，之后是主代理手动审计的；新对话若想更彻底，可再派只读审计（可选）。
+
+## 9. 踩过的坑（省时间）
+
+- **PowerShell 数组展平**：`@(@('a','b'))` 会被展平成字符串数组，`$p[0]` 取到首字符 → 曾把 JSON 写坏；版本号/文本替换一律用 edit 工具或 `[IO.File]::ReadAllText/WriteAllText` 精确替换，改完 `ConvertFrom-Json` 验一遍。
+- **`pnpm pack` 两次字节数相同但 sha256 不同**（tar 头带 mtime）；比对内容要解包逐文件比。仓库自带 release workflow 时推 tag 自动建 Release，别再 POST。
+- **DOM 类选择器**：CSS Module 类名形如 `-hpfpa_card`；`[class*="_card"]` 会同时匹配 `_cardHead`/`_cardValue`/`_cardIconChip` 等子类 → 校验脚本要按 class token 结尾精确匹配（`[...el.classList].some(c => c.endsWith('_card'))`）。
+- **宿主 Button 原语的 `.button{background:0 0}` 在插件样式之后注入**，同特异性会盖掉插件 `.segActive` 等状态背景 → 插件状态规则要加 `.group` / `.actions` 限定词提升特异性（不用 !important）。
+- **DSH 深色主题**：手动切深色时 `prefers-color-scheme` 仍可能是 light，DSH 在 `<body>` 上写 `data-ds-dark-theme`；图表调色板必须用 `body[data-ds-dark-theme] .panel`。
+- **`getComputedStyle` 读自定义属性**返回已解析的 `#hex` / `rgb(...)`，不是 `color-mix(...)` 字面量。
+- **`visual-scale.spec.ts` 守卫**：字体层级必须保持 `--usage-font-body:13px` / `--usage-font-meta:11px` / `--usage-font-title:15px`；`border-radius` 只能用 `var(--usage-*)` 或 {3px,4px,11px,50%}；`font-size` 字面量只能是 {10px,12px,14px,18px} 或 `var(--usage-*)`。改样式前先读这个测试。
+- **`restart-host.ps1` 重启后端口变化**（这次 12606 → 8776 → 5723），之后从运行时 `DSH_WEB_URL` 读。
+- **不要碰 profile 的 node_modules 做 pnpm install**；只手工拷贝文件。工作区外写入需要当前 `danger-full-access` 档位。
+- **`git status` 里 `docs/QA.md` 的旧改动**已在 0.1.3 之前提交，当前工作树干净。
+
+## 10. 新对话开场提示（可直接粘贴）
+
+> 继续 `dsh-usage-panel-plus` 项目。先读 `tools/usage-panel-publish/HANDOFF.md`（交接文档）和仓库根 `AGENTS.md` 的「近期状态 / 2026-12-17 dsh-usage-panel-plus 0.2.0 发布」条目。当前版本 0.2.0 已发布并安装在本机 desktop profile。我要做的是：<写你的新需求>。
