@@ -30,8 +30,8 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
-- **0.2.1（未发布，本地已部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。尚未 push / 打 tag / 更新市场 PR。
-- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843` 与 0.2.1 修复提交（本地提交，尚未推送）；工作树干净。
+- **0.2.1（未发布，本地已部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。`main` 已推送（`cf7c300`）；尚未打 tag / 更新市场 PR / 发布 0.2.1。
+- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843` 与 0.2.1 修复提交 `cf7c300`（已推送至 origin/main）；工作树干净。
 - **tag**：`v0.2.0` 已推。
 - **GitHub Release**：`v0.2.0`，Release id `486404612`，由仓库自带 `.github/workflows/release.yml` 在推 tag 后自动创建并上传资产；之后已用 PATCH 更新正文。
   - 资产：`dsh-usage-panel-plus-0.2.0.tgz`，**1,210,764 B**，sha256 `3f81d8e5e02704a37c9a3455857099f35a4827917086229940da1f75b44032c5`
