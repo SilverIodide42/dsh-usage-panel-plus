@@ -4,7 +4,7 @@ This document describes what this repository changes relative to
 [upstream `dsh-usage-statistics-panel@0.3.4`](https://github.com/HaoyueQin/dsh-usage-statistics-panel).
 See [NOTICE.md](../NOTICE.md) for the fork and licensing statement.
 
-All changes are covered by the test suite (`433 tests / 37 files`) and were
+All changes are covered by the test suite (`454 tests / 39 files`) and were
 verified against a live DSH instance. A full quality-assurance report is in
 [QA.md](QA.md) (that report predates the standalone rebrand, so its identifiers
 refer to the upstream names).
@@ -142,6 +142,17 @@ ordering, and a 366-day cap.
   The chart/heatmap dark palette is keyed off `body[data-ds-dark-theme]`
   (DSH's own theme marker) instead of `prefers-color-scheme`, which left the
   charts in the light palette when a dark theme was chosen manually.
+- **Unmistakable active range chip (`0.2.1`).** The selected range now uses
+  DSH's own soft accent-chip pair — `--dsw-alias-state-business-tertiary`
+  fill with accent ink mixed 70% from `--dsw-alias-state-business-primary`
+  and `--dsw-alias-label-primary` — instead of `--dsw-alias-bg-layer-1`:
+  the old white pill nearly vanished on the pale track in light mode, and in
+  dark mode it was darker than the track with an almost invisible shadow. A
+  solid primary pill was legible but too loud for the quiet toolbar; the soft
+  tint stays readable without shouting, deepens by 6% on hover, and keeps the
+  plain ghost hover wash off the selected chip. Range labels no longer wrap;
+  below 460px the one picker reflows as a 4 × 2 grid so all eight chips stay
+  single-line at 390px without horizontal overflow.
 - **Performance**: `tsdown` resolves dependencies via `module` before `main`,
   so lucide-react tree-shakes from ~1500 icons to the nine actually imported
   (`client.js` 750 KB → ~207 KB). `colorForModel` uses a memoized Map, heavy
@@ -176,7 +187,7 @@ ordering, and a 366-day cap.
 - `pnpm install --frozen-lockfile` (with `unrun` pinned as a devDependency;
   `prepare` was removed so an install does not trigger a build on Node 20)
 - `pnpm typecheck` → 0 errors (`strict` + `noUncheckedIndexedAccess`)
-- `pnpm test` → 452 tests / 39 files
+- `pnpm test` → 454 tests / 39 files
 - Build reproduces `lib/index.js`, `lib/client.js`, `lib/client-registry.js`
 - Live API probes across all presets; independent store-vs-API reconciliation
   reports zero difference on totals, models, and daily buckets

@@ -282,6 +282,33 @@ describe('the toolbar holds its shape', () => {
     expect(chip).toMatch(/text-align:\s*center/u)
   })
 
+  it('paints the active range chip with DSH business tint + accent ink', () => {
+    // 0.2.0 used bg-layer-1 (white in light, #232324 in dark) on a pale track:
+    // in light the white pill nearly vanished, and in dark it was darker than
+    // the track. A solid primary pill was legible but too loud for a quiet
+    // toolbar; DSH's own chips use state-business-tertiary with accent ink.
+    const active = /\.group\s+\.segActive[^{]*\{[^}]*\}/u.exec(css)?.[0] ?? ''
+    expect(active).toContain('background: var(--dsw-alias-state-business-tertiary)')
+    expect(active).toMatch(/color:\s*color-mix\(in srgb,\s*var\(--dsw-alias-state-business-primary\)\s*70%,\s*var\(--dsw-alias-label-primary\)\)/u)
+    expect(active).not.toContain('--dsw-alias-bg-layer-1')
+    expect(active).not.toContain('--dsw-alias-button-primary-fill')
+    // Hovering the selected chip must keep the selected tint, deepening it by
+    // 6% instead of falling back to the plain ghost hover wash.
+    expect(active).toMatch(/\.group\s+\.segActive:hover:not\(:disabled\)/u)
+    expect(css).toMatch(/\.group\s+\.segActive:hover:not\(:disabled\)\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--dsw-alias-state-business-tertiary\),\s*var\(--dsw-alias-state-business-primary\)\s*6%\)/u)
+    // The active rule must come after the shared hover rule so equal-specificity
+    // active-hover declarations win in source order too.
+    expect(css.indexOf('.group .segActive')).toBeGreaterThan(css.indexOf('.group .segItem:hover:not(:disabled)'))
+  })
+
+  it('keeps every range label on one line and reflows the picker on phones', () => {
+    // At 390px the eight chips used to shrink below their text width and break
+    // "30 天" / "自定义" into stacked characters. Labels are nowrap, and below
+    // 460px the one group lays out as a 4 × 2 grid instead of being squeezed.
+    expect(block('.segItem')).toMatch(/white-space:\s*nowrap/u)
+    expect(css).toMatch(/@media \(max-width: 460px\)\s*\{\s*\.group\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/u)
+  })
+
   it('lets the custom date inputs wrap rather than clip', () => {
     // The two 150px inputs plus the separator exceed a narrow toolbar; wrapping
     // inside their own container keeps the second one inside the panel.

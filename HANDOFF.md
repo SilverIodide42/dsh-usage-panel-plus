@@ -1,6 +1,6 @@
 # dsh-usage-panel-plus — 项目交接文档（HANDOFF）
 
-> 最后更新：2026-12-17 · 当前版本 **0.2.0** · 交接时状态：已发布、本机已安装、市场 PR 待合并
+> 最后更新：2026-12-17 · 当前版本 **0.2.1**（本地已构建、已提交、已同步本机；tag / Release / 市场 PR 待发）· v0.2.0 已发布并安装
 >
 > 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
 
@@ -30,7 +30,8 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
-- **git**：`main` HEAD = `2fb92f7 feat: DSH-native visual refresh and store write hardening (0.2.0)`；工作树干净。
+- **0.2.1（未发布，本地已部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。尚未 push / 打 tag / 更新市场 PR。
+- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843` 与 0.2.1 修复提交（本地提交，尚未推送）；工作树干净。
 - **tag**：`v0.2.0` 已推。
 - **GitHub Release**：`v0.2.0`，Release id `486404612`，由仓库自带 `.github/workflows/release.yml` 在推 tag 后自动创建并上传资产；之后已用 PATCH 更新正文。
   - 资产：`dsh-usage-panel-plus-0.2.0.tgz`，**1,210,764 B**，sha256 `3f81d8e5e02704a37c9a3455857099f35a4827917086229940da1f75b44032c5`
@@ -47,6 +48,7 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 | 0.1.2 | 修复 NaN 永久污染、标题调用缺 hour 键、`liveMarked` 泄漏、旧库导入坏行致命；旧库导入改为只写缺失 key（冲突保留目标行）；启动不再因 ready 标记跳过 unseen 回扫 |
 | 0.1.3 | 启动后每 5 分钟补扫（`catchUpIntervalMs`，0 关闭）；跨进程静默门限（`quietMs` 默认 120 s，log mtime 判活）；状态接口加 `pendingSessions` / `recordFailures` |
 | **0.2.0** | DSH 原生视觉（圆角/卡片底色/分段控件/图标磁贴/区块卡片/悬停列高亮/深色跟随 `body[data-ds-dark-theme]`/窄屏修复）；后端：每行写串行化（修并发新建行丢样本）、`readJsonBody` 多字节分块解码、compaction 令牌归一化 |
+| **0.2.1** | 时间范围选中态改为 DSH 柔和强调芯片（business tertiary 底 + 强调色文字，悬停加深 6%；明/暗主题清晰且不突兀）；范围标签不换行，≤460px 改 4 × 2 网格，修复 390px 下「30 天」「自定义」逐字折行；新增样式守卫与实机校验（454 tests / 39 files，verify-design 22/22） |
 
 ## 4. 开发环境与常用命令
 
@@ -62,7 +64,7 @@ $pnpm='C:\Users\ZYY\AppData\Local\Programs\DeepSeek Harness\resources\runtime\pr
 $env:PATH="$nodeDir;$env:PATH"
 & $node $pnpm install --frozen-lockfile      # 仅在仓库 node_modules 缺失时；绝不在 profile 里跑 pnpm install
 & $node $pnpm run typecheck                  # tsc --noEmit
-& $node $pnpm exec vitest run                # 全量测试：452 tests / 39 files
+& $node $pnpm exec vitest run                # 全量测试：454 tests / 39 files
 & $node $pnpm run build                      # tsdown → lib/index.js、lib/client.js、lib/client-registry.js、lib/types/**
 ```
 
@@ -86,7 +88,7 @@ $env:PATH="$nodeDir;$env:PATH"
 - `src/client/UsageStatsPanel.module.css`：全部样式（`--usage-*` 统一尺度 + DSH 令牌）
 - `src/client/SessionUsage.tsx`、`Donut.tsx`、`ChartTip.tsx`、`Deferred.tsx`、`format.ts`、`csv.ts`、`api.ts`（含 20 s TTL 缓存、`fetchRangeCached`、`rebuildStats`）、`locales.ts`（zh / en / zh-TW）、`StatsLineEnhanced.tsx` + `stats-line-core.ts` + `stats-line-state.ts`、`glass.ts`、`stat-dialog.ts`、`stats-icon.tsx`
 
-测试：`tests/` 共 39 个文件（452 项）。重点：`panel.spec.tsx`、`visual-scale.spec.ts`（样式尺度守卫）、`page-chrome.spec.ts`、`backend-hardening.spec.ts`、`routes.spec.ts`、`catch-up.spec.ts`、`store.spec.ts`、`store-sessions.spec.ts`、`collector*.spec.ts`、`query*.spec.ts`。
+测试：`tests/` 共 39 个文件（454 项）。重点：`panel.spec.tsx`、`visual-scale.spec.ts`（样式尺度守卫，含选中态与窄屏网格断言）、`page-chrome.spec.ts`、`backend-hardening.spec.ts`、`routes.spec.ts`、`catch-up.spec.ts`、`store.spec.ts`、`store-sessions.spec.ts`、`collector*.spec.ts`、`query*.spec.ts`。
 
 ## 6. 验证方法（改完必跑）
 
@@ -103,7 +105,7 @@ $env:DSH_WEB_URL='http://127.0.0.1:<port>'
 
 - 实机 GUI 校验用 `tools/usage-panel-publish/node_modules/playwright-core` + 系统 Chromium：`%LOCALAPPDATA%\ms-playwright\chromium-1234\chrome-win64\chrome.exe`。DSH 的 auth cookie 由 `.credentials.yaml` 的 `client-connection/browser-session` secret HMAC 生成（`verify-live.mjs` / `verify-design.mjs` 里有现成配方）。
 - **部署到本机 profile**：直接拷贝 `lib\index.js`、`lib\client.js`、`lib\client-registry.js`、`lib\types\*`、`package.json`、`dsh.plugin.json` 到 `profiles\desktop\node_modules\dsh-usage-panel-plus\` 对应位置；**改了宿主半必须重启 DSH**（`tools\restart-host.ps1`），重启后端口会变，从运行时 `DSH_WEB_URL` 读新地址。改了 client 只需刷新页面（或在 Playwright 里重新加载）。
-- 本轮实机结果：verify-design **16/16**；范围切换（30 天 → 7 天数值变化）与趋势图悬停 tooltip/列高亮正常，控制台 0 错误。
+- 0.2.1 实机结果：verify-design **22/22**（新增：亮/暗主题 active chip = business tint + accent ink、点击 7 天后选中 pill 跟随、390px 单行 4 × 2 网格且选中态可见）；范围切换数值变化与趋势图悬停 tooltip/列高亮正常，控制台 0 错误。截图 `reports/usage-ui-shots/`：`v02-light.png`、`v02-dark.png`、`v02-narrow.png`、`v02-light-7d.png`、`verify-design.json`。
 
 ## 7. 发布流程（下次发版照做）
 
@@ -134,6 +136,7 @@ $env:DSH_WEB_URL='http://127.0.0.1:<port>'
 - **DOM 类选择器**：CSS Module 类名形如 `-hpfpa_card`；`[class*="_card"]` 会同时匹配 `_cardHead`/`_cardValue`/`_cardIconChip` 等子类 → 校验脚本要按 class token 结尾精确匹配（`[...el.classList].some(c => c.endsWith('_card'))`）。
 - **宿主 Button 原语的 `.button{background:0 0}` 在插件样式之后注入**，同特异性会盖掉插件 `.segActive` 等状态背景 → 插件状态规则要加 `.group` / `.actions` 限定词提升特异性（不用 !important）。
 - **DSH 深色主题**：手动切深色时 `prefers-color-scheme` 仍可能是 light，DSH 在 `<body>` 上写 `data-ds-dark-theme`；图表调色板必须用 `body[data-ds-dark-theme] .panel`。
+- **分段控件选中态**：不要用 `--dsw-alias-bg-layer-1` 当 active chip 底色（亮色白 / 暗色 #232324 落在浅灰轨道上几乎看不见），也不要用实心 `--dsw-alias-button-primary-fill`（黑白反差太突兀）；DSH 自带 chip 用 `--dsw-alias-state-business-tertiary` 底 + `--dsw-alias-state-business-primary` 文字（可 70% 混 `--dsw-alias-label-primary` 增强可读性），悬停底色混入 6% primary，并保留 `.group .segActive:hover:not(:disabled)` 覆盖 hover 洗色。窄屏下 8 个范围 chip 单行会被压到逐字折行，≤460px 改 4 × 2 grid。
 - **`getComputedStyle` 读自定义属性**返回已解析的 `#hex` / `rgb(...)`，不是 `color-mix(...)` 字面量。
 - **`visual-scale.spec.ts` 守卫**：字体层级必须保持 `--usage-font-body:13px` / `--usage-font-meta:11px` / `--usage-font-title:15px`；`border-radius` 只能用 `var(--usage-*)` 或 {3px,4px,11px,50%}；`font-size` 字面量只能是 {10px,12px,14px,18px} 或 `var(--usage-*)`。改样式前先读这个测试。
 - **`restart-host.ps1` 重启后端口变化**（这次 12606 → 8776 → 5723），之后从运行时 `DSH_WEB_URL` 读。

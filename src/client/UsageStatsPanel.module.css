@@ -159,6 +159,9 @@
   min-width: 34px;
   font-variant-numeric: tabular-nums;
   text-align: center;
+  /* A range label is one token ("30 天", "自定义"): it must never break into
+     two stacked lines when the toolbar gets tight. */
+  white-space: nowrap;
 }
 
 /* The Button primitive paints its own background on a later-injected sheet, so
@@ -168,12 +171,38 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+/* The selected range must stay readable at a glance without shouting. The old
+   bg-layer-1 pill vanished against the track (white on pale grey; #232324 on a
+   lighter dark track), while a solid primary fill read as too heavy next to
+   the quiet toolbar. Use DSH's own soft accent-chip pair instead:
+   state-business-tertiary fill with accent ink, deepening the tint by 6% on
+   hover (the same recipe as DSH's own chips). The active-hover selector keeps
+   the plain ghost hover wash from replacing that tint while the pointer rests
+   on the selected chip. */
 .group .segActive,
 .group .segActive:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
   box-shadow: var(--usage-shadow-card);
   font-weight: 500;
+}
+
+.group .segActive:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-tertiary), var(--dsw-alias-state-business-primary) 6%);
+}
+
+/* Eight range chips cannot fit on one phone-width line without shrinking
+   below their text width (which broke "30 天" / "自定义" into stacked
+   characters). Below this width the same single control becomes a 4 × 2 grid:
+   every chip keeps its label on one line and an even, comfortable target, and
+   the selected pill still sits in the group's frame. */
+@media (max-width: 460px) {
+  .group {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    justify-items: stretch;
+  }
 }
 
 .customRange {
