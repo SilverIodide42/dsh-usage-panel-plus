@@ -171,6 +171,13 @@ export declare class UsageStore {
      *  through this promise makes every get→set pair atomic within the
      *  process, which is the only concurrency that exists here. */
     private markChain;
+    /** Per-row write chains. `put`/`update` on a missing key is not atomic across
+     *  concurrent callers: two live samples for the same brand-new row could both
+     *  see "missing", both `put` the seed (the second overwriting the first's
+     *  data), and both `update` — losing one sample forever. Chaining every
+     *  mutation of one row makes the read-modify-write atomic within this
+     *  process, which is the only concurrency that exists here. */
+    private recordChains;
     /** Opt-in: fold the legacy `usage_history` domain in once at open. Only the
      *  host entry passes this; unit tests construct bare stores and must never
      *  read the machine's real ~/.dsh files. */
@@ -333,6 +340,10 @@ export declare class UsageStore {
     /** The row identity a sample lands on: turn markers use the synthetic
      *  (turns) model, unlabelled calls the (unknown) one. */
     private targetsOf;
+    /** Run one row mutation after every earlier mutation of the same row. The
+     *  returned promise still rejects with the caller's own error; the stored
+     *  tail never rejects, so one failed write cannot wedge the chain. */
+    private serializeRow;
     private recordInto;
     /** All rows whose day intersects [from, to] (inclusive). */
     rangeRows(from: string, to: string): Promise<UsageDayRow[]>;

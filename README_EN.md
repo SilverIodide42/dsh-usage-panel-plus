@@ -22,7 +22,7 @@ English | [中文](README.md)
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-450%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-452%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -30,7 +30,7 @@ English | [中文](README.md)
 
 | | This plugin | Upstream 0.3.4 |
 |---|---|---|
-| Package / version | `dsh-usage-panel-plus@0.1.3` | `dsh-usage-statistics-panel@0.3.4` |
+| Package / version | `dsh-usage-panel-plus@0.2.0` | `dsh-usage-statistics-panel@0.3.4` |
 | Bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | Route prefix | `/usage-panel-plus/api` | `/usage/api` |
 | Storage domain | `usage_panel_plus` | `usage_history` |
@@ -55,6 +55,11 @@ attributed — a known boundary).
 - **Per-row cache hit rate** on both the model and session rows (glyph + figure).
 - **CSV export, 60s auto refresh, period-over-period badges, lazy section
   mounting, and a 20s TTL range cache.**
+- **A visual language unified with DSH**: radii, card fills, the segmented
+  control, hover washes and shadows all ride DSH design tokens; summary cards
+  get icon tiles, each section is a framed card, the trend chart highlights the
+  hovered column, the standalone panel carries its own heading, and the dark
+  palette follows DSH's `data-ds-dark-theme` marker.
 - **Client bundle 750 KB → ~207 KB** (ESM-first resolution lets icon
   tree-shaking work).
 
@@ -69,7 +74,7 @@ Requires **Node ≥ 22** (`tsdown` needs `Promise.withResolvers`).
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, 0 errors (strict + noUncheckedIndexedAccess)
-pnpm test          # build + 450 tests / 39 files
+pnpm test          # build + 452 tests / 39 files
 ```
 
 ### Installing into a local DSH
@@ -78,7 +83,7 @@ Install it as its own plugin — the package name is `dsh-usage-panel-plus`, so
 it does not collide with `dsh-usage-statistics-panel`:
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.1.3
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.0
 ```
 
 Or, from a clone of this repository, drop the built artifacts
@@ -149,7 +154,7 @@ All charts are hand-drawn SVG with no chart library; colours are fixed rank pale
 ## Install
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.1.3
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.0
 ```
 
 After mounting, **hard-refresh the browser** (Cmd/Ctrl+Shift+R): client-half changes hot-reload in DSH, no restart needed; only host-half updates (collector/storage/routes) require restarting DSH.

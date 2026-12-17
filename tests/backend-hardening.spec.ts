@@ -144,6 +144,21 @@ describe('UsageStore counter guard', () => {
     expect(row.inputTokens).toBe(10)
     expect(Number.isFinite(row.inputTokens)).toBe(true)
   })
+
+  it('does not lose samples when concurrent records hit a brand-new row', async () => {
+    const store = new UsageStore(memoryDomain())
+    // Three live samples for the same day/model arrive before the row exists.
+    // Without per-row serialization each one saw "missing", wrote its own seed
+    // and then updated from that seed — only the last sample survived.
+    await Promise.all([
+      store.record({ day: '2026-08-02', model: 'deepseek/deepseek-chat', inputTokens: 10, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+      store.record({ day: '2026-08-02', model: 'deepseek/deepseek-chat', inputTokens: 20, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+      store.record({ day: '2026-08-02', model: 'deepseek/deepseek-chat', inputTokens: 30, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+    ])
+    const rows = await store.rangeRows('2026-08-02', '2026-08-02')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.inputTokens).toBe(60)
+  })
 })
 
 // ── 3. collector: disposing a session releases its live-cursor entry ────────

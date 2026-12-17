@@ -313,10 +313,10 @@ export class UsageFold {
     const sample: UsageSample = {
       day: dayKey(ev.time),
       hour: hourKey(ev.time),
-      inputTokens: usage?.inputTokens ?? 0,
-      outputTokens: usage?.outputTokens ?? 0,
-      cacheReadTokens: usage?.cacheReadTokens ?? 0,
-      cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
+      inputTokens: UsageFold.tokens(usage?.inputTokens),
+      outputTokens: UsageFold.tokens(usage?.outputTokens),
+      cacheReadTokens: UsageFold.tokens(usage?.cacheReadTokens),
+      cacheWriteTokens: UsageFold.tokens(usage?.cacheWriteTokens),
       request: true,
     }
     const provider = data?.provider

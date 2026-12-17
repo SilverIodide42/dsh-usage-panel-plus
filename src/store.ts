@@ -237,6 +237,13 @@ export class UsageStore {
    *  through this promise makes every get→set pair atomic within the
    *  process, which is the only concurrency that exists here. */
   private markChain: Promise<void> = Promise.resolve()
+  /** Per-row write chains. `put`/`update` on a missing key is not atomic across
+   *  concurrent callers: two live samples for the same brand-new row could both
+   *  see "missing", both `put` the seed (the second overwriting the first's
+   *  data), and both `update` — losing one sample forever. Chaining every
+   *  mutation of one row makes the read-modify-write atomic within this
+   *  process, which is the only concurrency that exists here. */
+  private recordChains = new Map<string, Promise<void>>()
   /** Opt-in: fold the legacy `usage_history` domain in once at open. Only the
    *  host entry passes this; unit tests construct bare stores and must never
    *  read the machine's real ~/.dsh files. */
@@ -893,19 +900,21 @@ export class UsageStore {
     await this.ready
     const table = this.requireSessionMetaTable()
     const now = Date.now()
-    const apply = (cur: UsageSessionMetaRow | undefined): UsageSessionMetaRow => {
-      if (cur !== undefined && cur.title === title) return cur
-      return { session, title, updatedAt: now }
-    }
-    try {
-      await table.update(session, apply)
-    } catch (err) {
-      if (isMissingRecord(err)) {
-        await table.put(session, { session, title, updatedAt: now })
-        return
+    await this.serializeRow(`title:${session}`, async () => {
+      const apply = (cur: UsageSessionMetaRow | undefined): UsageSessionMetaRow => {
+        if (cur !== undefined && cur.title === title) return cur
+        return { session, title, updatedAt: now }
       }
-      throw err
-    }
+      try {
+        await table.update(session, apply)
+      } catch (err) {
+        if (isMissingRecord(err)) {
+          await table.put(session, apply(undefined))
+          return
+        }
+        throw err
+      }
+    })
   }
 
   /** Every known session title, keyed by session id. */
@@ -927,23 +936,41 @@ export class UsageStore {
     }
   }
 
+  /** Run one row mutation after every earlier mutation of the same row. The
+   *  returned promise still rejects with the caller's own error; the stored
+   *  tail never rejects, so one failed write cannot wedge the chain. */
+  private serializeRow<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.recordChains.get(key) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    const tail = next.then(() => undefined, () => undefined)
+    this.recordChains.set(key, tail)
+    void tail.finally(() => {
+      if (this.recordChains.get(key) === tail) this.recordChains.delete(key)
+    })
+    return next
+  }
+
   private async recordInto<T extends UsageCounters>(
     table: UsageKvTable<string, T>,
     key: string,
     seed: T,
     sample: UsageSample,
   ): Promise<void> {
-    const apply = (cur: T | undefined): T => accumulate(cur ?? seed, sample)
-    try {
-      await table.update(key, apply)
-    } catch (err) {
-      if (isMissingRecord(err)) {
-        await table.put(key, seed)
+    await this.serializeRow(key, async () => {
+      const apply = (cur: T | undefined): T => accumulate(cur ?? seed, sample)
+      try {
         await table.update(key, apply)
-        return
+      } catch (err) {
+        if (isMissingRecord(err)) {
+          // Create the row already folded: the old put(seed)+update pair left
+          // a window where a second writer's put(seed) could overwrite the
+          // first writer's sample and drop it.
+          await table.put(key, apply(undefined))
+          return
+        }
+        throw err
       }
-      throw err
-    }
+    })
   }
 
   /** All rows whose day intersects [from, to] (inclusive). */

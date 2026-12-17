@@ -48,6 +48,8 @@
    it). */
 .backRow {
   display: flex;
+  align-items: center;
+  gap: 10px;
   box-sizing: border-box;
   padding-top: 28px;
   margin-bottom: 18px;
@@ -59,10 +61,25 @@
   gap: 6px;
 }
 
+/* The standalone panel's own heading. The Plugins page renders the panel
+   inside its page chrome (title + crumb), so only the standalone entry carries
+   this line; it sits on the drag row beside the back control. */
+.pageTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   min-width: 0;
 
   /* ── one type + geometry scale for the whole panel ──────────────────────
@@ -78,23 +95,24 @@
 
      The tiers are the DSH ones: 13px body (the panel's row text), 11px meta
      (providers, shares, counts) and 15px section titles. */
-  --usage-radius-frame: 10px;   /* every framed surface: cards, lists, scrollers */
-  --usage-radius-inner: 6px;    /* chips inside a frame (segment, badge) */
-  --usage-radius-bar: 2px;      /* progress / share bars */
-  --usage-radius-swatch: 2px;   /* a series swatch's corner */
-  --usage-row-height: 36px;     /* one list row, whichever list */
-  --usage-row-pad-x: 12px;      /* the frame's inner left/right inset */
-  --usage-row-gap: 8px;         /* between a row's columns */
-  --usage-swatch: 10px;         /* a series swatch: legend, list row, detail */
-  --usage-font-body: 13px;      /* row text, card labels, notes */
-  --usage-font-meta: 11px;      /* sub-lines: provider, share, counts */
-  --usage-font-title: 15px;     /* section headings */
+  --usage-radius-frame: var(--dsw-radius-md);   /* every framed surface: cards, lists, scrollers */
+  --usage-radius-inner: var(--dsw-radius-sm);   /* chips inside a frame (segment, badge) */
+  --usage-radius-bar: var(--dsw-radius-xs);     /* progress / share bars */
+  --usage-radius-swatch: 3px;                   /* a series swatch's corner */
+  --usage-row-height: 36px;                     /* one list row, whichever list */
+  --usage-row-pad-x: 12px;                      /* the frame's inner left/right inset */
+  --usage-row-gap: 8px;                         /* between a row's columns */
+  --usage-swatch: 10px;                         /* a series swatch: legend, list row, detail */
+  --usage-font-body: 13px;                      /* row text, card labels, notes */
+  --usage-font-meta: 11px;                      /* sub-lines: provider, share, counts */
+  --usage-font-title: 15px;                     /* section headings */
   --usage-ink-value: var(--dsw-alias-label-primary);
   --usage-ink-label: var(--dsw-alias-label-secondary);
   --usage-ink-meta: var(--dsw-alias-label-tertiary);
   --usage-hairline: 1px solid var(--dsw-alias-border-l1);
-  --usage-fill-frame: var(--dsw-alias-bg-layer-1);
-  --usage-fill-inset: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, transparent);
+  --usage-fill-frame: var(--dsw-alias-card-fill);
+  --usage-fill-inset: color-mix(in srgb, var(--dsw-alias-bg-overlay) 45%, transparent);
+  --usage-shadow-card: var(--dsw-shadow-lv1);
 }
 
 /* ── toolbar ───────────────────────────────────────────────────────────── */
@@ -106,10 +124,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   /* A wrapped row must not hug: the action pair drops to its own line at narrow
-     widths, and 10px would let it collide with the chips above it. */
-  row-gap: 10px;
+     widths, and 12px would let it collide with the chips above it. */
+  row-gap: 12px;
 }
 
 /* Each picker (time range) lives in a framed group: the frame tier radius, and
@@ -127,7 +145,7 @@
   padding: 3px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--usage-radius-frame);
-  background: var(--usage-fill-frame);
+  background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 55%, transparent);
   min-width: 0;
 }
 
@@ -143,14 +161,19 @@
   text-align: center;
 }
 
-.segItem:hover:not(:disabled) {
+/* The Button primitive paints its own background on a later-injected sheet, so
+   these state rules carry an extra `.group` qualifier to win the cascade
+   without !important. */
+.group .segItem:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.segActive,
-.segActive:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-active);
+.group .segActive,
+.group .segActive:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
+  box-shadow: var(--usage-shadow-card);
+  font-weight: 500;
 }
 
 .customRange {
@@ -210,8 +233,8 @@
 /* Armed rebuild: red ink on a light red wash, the recipe the host's own
    destructive card action uses (`ui-plugin-manager`'s `.danger`), including
    the rebound hover so the outline variant washes red instead of gray. */
-.rebuildArmed,
-.rebuildArmed:hover:not(:disabled) {
+.actions .rebuildArmed,
+.actions .rebuildArmed:hover:not(:disabled) {
   color: var(--dsw-alias-state-error-primary);
   border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
@@ -233,19 +256,20 @@
 }
 
 .loading {
-  padding: 24px;
+  padding: 32px 24px;
   text-align: center;
   color: var(--usage-ink-meta);
   font-size: var(--usage-font-body);
 }
 
 .empty {
-  padding: 24px;
+  padding: 32px 24px;
   text-align: center;
   color: var(--usage-ink-meta);
   font-size: var(--usage-font-body);
   border: 1px dashed var(--dsw-alias-border-l2);
   border-radius: var(--usage-radius-frame);
+  background: var(--usage-fill-frame);
 }
 
 /* In-flight read while content is ALREADY on screen: a range switch, a manual
@@ -325,7 +349,7 @@
 .cards {
   display: grid;
   grid-template-columns: 1.3fr repeat(4, 1fr) 1.3fr;
-  gap: 10px;
+  gap: 12px;
 }
 
 /* Below the width where six cards hold their own, the grid folds to four
@@ -351,23 +375,44 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 14px 16px;
   border: var(--usage-hairline);
   border-radius: var(--usage-radius-frame);
   background: var(--usage-fill-frame);
   min-width: 0;
+  transition: border-color 120ms var(--ds-ease-in-out), background-color 120ms var(--ds-ease-in-out);
+}
+
+.card:hover {
+  border-color: var(--dsw-alias-border-l2);
 }
 
 .cardHead {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .cardIcon {
-  color: var(--usage-ink-meta);
+  color: var(--usage-ink-label);
   flex: 0 0 auto;
+}
+
+/* The icon sits in its own tinted tile: the DSH settings/metrics anatomy
+   pairs a 26px rounded square with the label, giving each card a quiet
+   identity without a second accent colour. */
+.cardIconChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--usage-radius-inner);
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--usage-ink-label);
 }
 
 .cardLabel {
@@ -442,8 +487,12 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+  padding: 16px 16px 14px;
+  border: var(--usage-hairline);
+  border-radius: var(--usage-radius-frame);
+  background: var(--usage-fill-frame);
 }
 
 .sectionHead {
@@ -458,11 +507,12 @@
   margin: 0;
   font-size: var(--usage-font-title);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--usage-ink-value);
 }
 
 .trendNote {
-  font-size: var(--usage-font-body);
+  font-size: var(--usage-font-meta);
   color: var(--usage-ink-meta);
 }
 
@@ -595,6 +645,13 @@
   opacity: 0.35;
 }
 
+/* The hovered column's wash: a quiet band behind the stack so the whole
+   column reads as the hovered unit, not just the bar under the pointer. */
+.barCol {
+  fill: var(--dsw-alias-interactive-bg-hover);
+  pointer-events: none;
+}
+
 .barHit {
   fill: transparent;
   pointer-events: all;
@@ -710,7 +767,7 @@
   overscroll-behavior: contain;
   border: var(--usage-hairline);
   border-radius: var(--usage-radius-frame);
-  background: var(--usage-fill-frame);
+  background: var(--dsw-alias-bg-layer-1);
   scrollbar-gutter: stable;
 }
 
@@ -767,6 +824,11 @@
   padding: 8px var(--usage-row-pad-x);
   font-size: var(--usage-font-body);
   border-bottom: var(--usage-hairline);
+  transition: background-color 120ms var(--ds-ease-in-out);
+}
+
+.modelRow:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .modelRow:last-child {
@@ -994,8 +1056,13 @@
 }
 
 .foot {
-  font-size: var(--usage-font-body);
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+  font-size: var(--usage-font-meta);
   color: var(--usage-ink-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── bottom preference rows (sidebar entry + bottom-bar enhancements) ── */
@@ -1014,6 +1081,11 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
+  transition: background-color 120ms var(--ds-ease-in-out);
+}
+
+.prefRow:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .prefRow + .prefRow {
@@ -1103,8 +1175,8 @@
 /* Auto refresh active: the same "on" wash the segmented controls and the
    armed rebuild use, in the business accent instead of red — it is a mode,
    not a destructive action. */
-.autoToggleOn,
-.autoToggleOn:hover:not(:disabled) {
+.actions .autoToggleOn,
+.actions .autoToggleOn:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary);
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
@@ -1112,9 +1184,14 @@
 
 /* Four actions no longer fit one line on a narrow panel. The base rule keeps
    `nowrap` (the group must never split at the normal width — see the source
-   guard), so only the narrow band lets it wrap. */
+   guard), so only the narrow band lets it wrap; `min-width: 0` + a shrinkable
+   flex basis keep the wrapped row inside the content column instead of
+   overflowing the page. */
 @media (max-width: 560px) {
   .actions {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: wrap;
     justify-content: flex-end;
   }
@@ -1156,7 +1233,7 @@
   overscroll-behavior: contain;
   border: var(--usage-hairline);
   border-radius: var(--usage-radius-frame);
-  background: var(--usage-fill-frame);
+  background: var(--dsw-alias-bg-layer-1);
   /* Reserve the gutter so rows do not reflow (and their share bars do not
      twitch) the moment the list grows long enough to scroll. */
   scrollbar-gutter: stable;
@@ -1496,35 +1573,50 @@
 
 /* Dark variant: the same reasonix hues under a thicker white veil
    (35% — dark surfaces need the extra lift), so segments read soft and
-   bright instead of sinking into the background. */
-@media (prefers-color-scheme: dark) {
-  .panel {
-    --dsw-heat-0: #21262d;
-    --dsw-heat-1: #2f4bd0;
-    --dsw-heat-2: #4d6bfe;
-    --dsw-heat-3: #6e8bff;
-    --dsw-heat-4: #93aaff;
-    --dsw-heat-5: #c4d0ff;
-    /* Same depth pair, recalibrated: a dark tray swallows a light shade. */
-    --dsw-heat-sheen: rgb(255 255 255 / 0.30);
-    --dsw-heat-shade: rgb(0 0 0 / 0.50);
-    --dsw-trend-line: #7d95ff;
-    --dsw-chart-1: color-mix(in srgb, #0576ff 65%, white);
-    --dsw-chart-2: color-mix(in srgb, #2f6f37 65%, white);
-    --dsw-chart-3: color-mix(in srgb, #c46212 65%, white);
-    --dsw-chart-4: color-mix(in srgb, #975bf1 65%, white);
-    --dsw-chart-5: color-mix(in srgb, #d34591 65%, white);
-    --dsw-chart-6: color-mix(in srgb, #0d8a8a 65%, white);
-    --dsw-chart-7: color-mix(in srgb, #b3341f 65%, white);
-    --dsw-chart-8: color-mix(in srgb, #7a9018 65%, white);
-    --dsw-chart-9: color-mix(in srgb, #4b3fd0 65%, white);
-    --dsw-chart-10: color-mix(in srgb, #d4a017 65%, white);
-    --dsw-chart-other: color-mix(in srgb, #576270 65%, white);
-    --dsw-provider-1: color-mix(in srgb, #1f7a8c 65%, white);
-    --dsw-provider-2: color-mix(in srgb, #6a8e3a 65%, white);
-    --dsw-provider-3: color-mix(in srgb, #a15c2f 65%, white);
-    --dsw-provider-4: color-mix(in srgb, #7b5ea7 65%, white);
-    --dsw-provider-5: color-mix(in srgb, #b03a5b 65%, white);
-    --dsw-provider-other: color-mix(in srgb, #576270 65%, white);
+   bright instead of sinking into the background.
+   Keyed off DSH's own dark-theme marker rather than prefers-color-scheme:
+   the app sets `data-ds-dark-theme` on <body> for both the system theme and
+   an explicitly chosen dark theme, while the OS media query stays light in
+   the manual case — keying off the media query left the charts in the light
+   palette on a dark surface. */
+body[data-ds-dark-theme] .panel {
+  --dsw-heat-0: #21262d;
+  --dsw-heat-1: #2f4bd0;
+  --dsw-heat-2: #4d6bfe;
+  --dsw-heat-3: #6e8bff;
+  --dsw-heat-4: #93aaff;
+  --dsw-heat-5: #c4d0ff;
+  /* Same depth pair, recalibrated: a dark tray swallows a light shade. */
+  --dsw-heat-sheen: rgb(255 255 255 / 0.30);
+  --dsw-heat-shade: rgb(0 0 0 / 0.50);
+  --dsw-trend-line: #7d95ff;
+  --dsw-chart-1: color-mix(in srgb, #0576ff 65%, white);
+  --dsw-chart-2: color-mix(in srgb, #2f6f37 65%, white);
+  --dsw-chart-3: color-mix(in srgb, #c46212 65%, white);
+  --dsw-chart-4: color-mix(in srgb, #975bf1 65%, white);
+  --dsw-chart-5: color-mix(in srgb, #d34591 65%, white);
+  --dsw-chart-6: color-mix(in srgb, #0d8a8a 65%, white);
+  --dsw-chart-7: color-mix(in srgb, #b3341f 65%, white);
+  --dsw-chart-8: color-mix(in srgb, #7a9018 65%, white);
+  --dsw-chart-9: color-mix(in srgb, #4b3fd0 65%, white);
+  --dsw-chart-10: color-mix(in srgb, #d4a017 65%, white);
+  --dsw-chart-other: color-mix(in srgb, #576270 65%, white);
+  --dsw-provider-1: color-mix(in srgb, #1f7a8c 65%, white);
+  --dsw-provider-2: color-mix(in srgb, #6a8e3a 65%, white);
+  --dsw-provider-3: color-mix(in srgb, #a15c2f 65%, white);
+  --dsw-provider-4: color-mix(in srgb, #7b5ea7 65%, white);
+  --dsw-provider-5: color-mix(in srgb, #b03a5b 65%, white);
+  --dsw-provider-other: color-mix(in srgb, #576270 65%, white);
+}
+
+/* Narrow panes: sections and cards give up padding before their content
+   starts to crowd; the shared radius/type scale stays untouched. */
+@media (max-width: 720px) {
+  .section {
+    padding: 14px 12px 12px;
+  }
+
+  .card {
+    padding: 12px;
   }
 }

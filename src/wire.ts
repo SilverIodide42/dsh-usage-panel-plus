@@ -180,15 +180,20 @@ const MAX_JSON_BODY_BYTES = 64 * 1024
 
 /** One line of an async-iterable request body read as UTF-8 text. */
 export async function readJsonBody(req: UsageHttpRequest, maxBytes: number = MAX_JSON_BODY_BYTES): Promise<unknown> {
-  let body = ''
+  // Collect raw bytes and decode once: a multi-byte UTF-8 character split
+  // across two network chunks must not turn into U+FFFD.
+  const chunks: Buffer[] = []
   let bytes = 0
   for await (const chunk of req) {
-    bytes += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.from(chunk as Uint8Array)
+    bytes += buf.byteLength
     if (bytes > maxBytes) {
       throw new UsageError(413, `request body exceeds ${maxBytes} bytes`)
     }
-    body += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
+    chunks.push(buf)
   }
+  if (bytes === 0) return undefined
+  const body = Buffer.concat(chunks).toString('utf8')
   if (body === '') return undefined
   try {
     return JSON.parse(body)

@@ -220,6 +220,23 @@ describe('readJsonBody', () => {
   it('rejects malformed JSON with 400', async () => {
     await expect(readJsonBody(bodyReq(['{nope']))).rejects.toThrow(/invalid json/)
   })
+
+  it('decodes a multi-byte character split across two chunks', async () => {
+    const bytes = Buffer.from('{"range":"7","note":"中文"}', 'utf8')
+    // Split inside the 3-byte UTF-8 sequence of 中: decoding each chunk on its
+    // own would turn both halves into U+FFFD and corrupt the body.
+    const cut = bytes.indexOf(Buffer.from('中', 'utf8')) + 1
+    const req = {
+      url: '/usage-panel-plus/api/range',
+      method: 'POST',
+      headers: {},
+      async *[Symbol.asyncIterator]() {
+        yield bytes.subarray(0, cut)
+        yield bytes.subarray(cut)
+      },
+    } as unknown as UsageHttpRequest
+    expect(await readJsonBody(req)).toEqual({ range: '7', note: '中文' })
+  })
 })
 
 // ── POST /usage-panel-plus/api/reset — the store-rebuild escape hatch ─────────────────

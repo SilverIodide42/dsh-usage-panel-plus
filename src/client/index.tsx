@@ -100,6 +100,7 @@ export function UsageStatsPanelPage(props: UsageStatsPanelPageProps): JSX.Elemen
           <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
           {props.t('back')}
         </Button>
+        <h1 className={css.pageTitle}>{props.t('nav')}</h1>
       </div>
       <UsageStatsPanel t={props.t} />
     </div>

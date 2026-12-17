@@ -67,6 +67,18 @@ overwrite the upstream panel's data.
   the live cursor. The pass reports `pendingSessions` and `recordFailures` on
   `POST /usage-panel-plus/api/status`; an unmeasurable log is treated as quiet,
   so a single-instance install behaves exactly as before.
+- **Per-row write serialization (`0.2.0`).** `recordInto()` chains every
+  mutation of one store row through a per-key promise and creates a missing
+  row with the sample already folded in. Before this, two concurrent live
+  samples for the same brand-new day/model row could both see "missing", both
+  `put` their seed, and both `update` — the second seed overwrote the first
+  sample, losing it forever. `recordSessionTitle()` uses the same chain.
+- **Chunk-safe request body (`0.2.0`).** `readJsonBody()` collects raw bytes and
+  decodes once; a multi-byte UTF-8 character split across two network chunks
+  no longer turns into U+FFFD.
+- **Compaction token normalization (`0.2.0`).** `compactionSample()` routes its
+  four buckets through the same finite/non-negative guard as `replaceSample()`,
+  so a malformed summary usage cannot hand NaN to the store.
 
 ## API (`POST /usage-panel-plus/api/range`)
 
@@ -117,6 +129,19 @@ ordering, and a 366-day cap.
   type tiers and ink consistent across every section.
 - **Tooltips** are compact fixed-position portals with clamped placement and
   flip-above behavior.
+- **DSH-native visual pass (`0.2.0`).** Frames, inner chips, bars and swatches
+  now ride DSH's own radius scale (`--dsw-radius-md/sm/xs`); surfaces use
+  `--dsw-alias-card-fill` with `--dsw-alias-bg-layer-1` wells for the scroll
+  lists inside them. Summary cards gain an icon tile, sections become framed
+  cards, the segmented range control sits on a tinted track with an elevated
+  active chip, rows and preference lines get a hover wash, and the trend chart
+  highlights the hovered column. The standalone page carries its own heading.
+  The active-chip / armed-rebuild / auto-toggle state rules carry a
+  higher-specificity qualifier because the host Button primitive's background
+  rule is injected after the plugin sheet and used to win the cascade.
+  The chart/heatmap dark palette is keyed off `body[data-ds-dark-theme]`
+  (DSH's own theme marker) instead of `prefers-color-scheme`, which left the
+  charts in the light palette when a dark theme was chosen manually.
 - **Performance**: `tsdown` resolves dependencies via `module` before `main`,
   so lucide-react tree-shakes from ~1500 icons to the nine actually imported
   (`client.js` 750 KB → ~207 KB). `colorForModel` uses a memoized Map, heavy
@@ -151,7 +176,7 @@ ordering, and a 366-day cap.
 - `pnpm install --frozen-lockfile` (with `unrun` pinned as a devDependency;
   `prepare` was removed so an install does not trigger a build on Node 20)
 - `pnpm typecheck` → 0 errors (`strict` + `noUncheckedIndexedAccess`)
-- `pnpm test` → 450 tests / 39 files
+- `pnpm test` → 452 tests / 39 files
 - Build reproduces `lib/index.js`, `lib/client.js`, `lib/client-registry.js`
 - Live API probes across all presets; independent store-vs-API reconciliation
   reports zero difference on totals, models, and daily buckets

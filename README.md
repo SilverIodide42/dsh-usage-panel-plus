@@ -20,7 +20,7 @@
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-450%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-452%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -28,7 +28,7 @@
 
 | | 本插件 | 上游 0.3.4 |
 |---|---|---|
-| 包名 / 版本 | `dsh-usage-panel-plus@0.1.3` | `dsh-usage-statistics-panel@0.3.4` |
+| 包名 / 版本 | `dsh-usage-panel-plus@0.2.0` | `dsh-usage-statistics-panel@0.3.4` |
 | bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | 路由前缀 | `/usage-panel-plus/api` | `/usage/api` |
 | 存储域 | `usage_panel_plus` | `usage_history` |
@@ -45,6 +45,8 @@
 - **取消「其他」聚合**：模型与供应商全部独立成行与独立环图扇区，色板超出后循环复用。
 - **每行缓存命中率**：模型行与会话行都以「图标 + 百分比」显示自身命中率。
 - **CSV 导出 / 自动刷新 / 环比徽标 / 惰性挂载 / 20s TTL 缓存**。
+- **与 DSH 统一的设计语言**：圆角、卡片底色、分段控件、悬停态与阴影全部走 DSH 设计令牌；
+  汇总卡带图标磁贴、各区块为卡片容器、图表悬停高亮整列，独立面板带标题，深色主题跟随 DSH 的 `data-ds-dark-theme` 标记。
 - **客户端 bundle 750 KB → 约 207 KB**（ESM 入口让图标 tree-shake 生效）。
 
 完整差异清单见 [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md)；质量验收报告见 [docs/QA.md](docs/QA.md)
@@ -57,15 +59,15 @@
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit，0 error（strict + noUncheckedIndexedAccess）
-pnpm test          # 构建 + 450 tests / 39 files
+pnpm test          # 构建 + 452 tests / 39 files
 ```
 
 ### 安装到本机 DSH
 
-作为独立插件安装（包名 `dsh-usage-panel-plus@0.1.3`，与上游 `dsh-usage-statistics-panel` 不冲突）：
+作为独立插件安装（包名 `dsh-usage-panel-plus@0.2.0`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.1.3
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.0
 ```
 
 或从本仓库源码构建后，把产物（`lib/index.js` 宿主半、`lib/client.js` 与
@@ -123,7 +125,7 @@ DSH web 插件的用量统计面板：按天 / 按小时的 Token 趋势、GitHu
 作为独立插件安装（包名 `dsh-usage-panel-plus`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.1.3
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.0
 ```
 
 装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）：client 半的改动 DSH 会热加载，无需重启；仅 host 半（采集/存储/路由）更新时需要重启 DSH。由于包名与版本都独立，市场不会把它当作上游的「升级」，装任一方都不会覆盖另一方。

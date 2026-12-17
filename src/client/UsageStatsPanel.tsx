@@ -736,7 +736,9 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
         return (
           <div className={css.card} data-dsh-usage-panel-plus-glass="card" key={c.label} title={c.hint}>
             <div className={css.cardHead}>
-              <c.icon className={css.cardIcon} size={14} strokeWidth={2} aria-hidden="true" />
+              <span className={css.cardIconChip} aria-hidden="true">
+                <c.icon className={css.cardIcon} size={14} strokeWidth={2} />
+              </span>
               <span className={css.cardLabel}>{c.label}</span>
             </div>
             {c.modelRef ? (
@@ -1100,6 +1102,15 @@ function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: 
             const hovered = tip?.day === d.day
             return (
               <g key={d.day}>
+                {hovered && (
+                  <rect
+                    className={css.barCol}
+                    x={x - 3}
+                    y={padT}
+                    width={barW + 6}
+                    height={plotH}
+                  />
+                )}
                 {bars.map((b) => (
                   <rect
                     key={`${d.day}-${b.model}`}
