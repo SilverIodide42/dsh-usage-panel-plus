@@ -41,6 +41,23 @@ describe('standalone panel chrome', () => {
     // its content needs rather than growing by the inset.
     expect(backRow).toMatch(/box-sizing:\s*border-box/u)
   })
+
+  it('gives the redesigned header its own framed surface and scope pill', () => {
+    const topBar = block(css, '.topBar')
+    expect(topBar).toMatch(/border:\s*1px solid var\(--dsw-alias-border-l2\)/u)
+    expect(topBar).toMatch(/border-radius:\s*var\(--usage-radius-frame\)/u)
+    expect(topBar).toMatch(/box-shadow:\s*var\(--dsw-shadow-lv2\)/u)
+    const pill = block(css, '.scopePill')
+    expect(pill).toMatch(/border-radius:\s*11px/u)
+    expect(pill).toMatch(/font-size:\s*var\(--usage-font-meta\)/u)
+  })
+
+  it('turns the range/action toolbar into a framed control bar', () => {
+    const toolbar = block(css, '.toolbar')
+    expect(toolbar).toMatch(/border:\s*var\(--usage-hairline\)/u)
+    expect(toolbar).toMatch(/border-radius:\s*var\(--usage-radius-frame\)/u)
+    expect(toolbar).toMatch(/background:\s*var\(--usage-fill-frame\)/u)
+  })
 })
 
 describe('toolbar action widths', () => {

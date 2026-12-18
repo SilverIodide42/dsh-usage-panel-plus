@@ -12,6 +12,8 @@ export const LOCALE_NS = 'usagePanelPlus'
 export type UsageStatsKey =
   | 'nav'
   | 'back'
+  | 'pageSubtitle'
+  | 'localOnly'
   | 'range'
   | 'rangePreset.today'
   | 'rangePreset.3'
@@ -106,6 +108,8 @@ export type UsageStatsKey =
 export const en: Record<UsageStatsKey, string> = {
   nav: 'Usage statistics',
   back: 'Back',
+  pageSubtitle: 'Local DSH usage overview',
+  localOnly: 'Local data only',
   range: 'Time range',
   // Compact preset labels: the picker holds eight chips (seven spans + Custom),
   // and the spelled-out forms ("Last 14 days" ≈ 85px each) pushed the whole
@@ -215,6 +219,8 @@ export const en: Record<UsageStatsKey, string> = {
 export const zh: Record<UsageStatsKey, string> = {
   nav: '使用统计',
   back: '返回',
+  pageSubtitle: '本机 DSH 用量概览',
+  localOnly: '仅本机数据',
   range: '时间范围',
   'rangePreset.today': '今日',
   'rangePreset.3': '3 天',
@@ -310,6 +316,8 @@ export const zh: Record<UsageStatsKey, string> = {
 export const zhTW: Record<UsageStatsKey, string> = {
   nav: '使用統計',
   back: '返回',
+  pageSubtitle: '本機 DSH 用量概覽',
+  localOnly: '僅本機資料',
   range: '時間範圍',
   'rangePreset.today': '今日',
   'rangePreset.3': '3 天',

@@ -43,6 +43,17 @@ describe('manifest consistency', () => {
     expect(manifest.version).toBe(pkg.version)
   })
 
+  it('declares the DSH floor that carries route admission (>=0.2.3)', () => {
+    // The WebServer `auth` policy arrived in DSH 0.2.3. Keeping engines.dsh at
+    // the floor (instead of the old peer-only >=0.1.7) is what lets the
+    // marketplace drop the "unprotected HTTP route" disclosure: older hosts
+    // that predate auth policy must refuse to load this package rather than
+    // run an anonymous route.
+    const engines = pkg.engines as Record<string, unknown>
+    expect(engines.dsh).toBe('>=0.2.3')
+    expect((manifest.engines as Record<string, unknown>).dsh).toBe('>=0.2.3')
+  })
+
   it('manifest main points at the built host entry', () => {
     expect(manifest.main).toBe('./lib/index.js')
     expect(existsSync(join(ROOT, 'lib/index.js'))).toBe(true)

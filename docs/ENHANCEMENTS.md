@@ -4,7 +4,7 @@ This document describes what this repository changes relative to
 [upstream `dsh-usage-statistics-panel@0.3.4`](https://github.com/HaoyueQin/dsh-usage-statistics-panel).
 See [NOTICE.md](../NOTICE.md) for the fork and licensing statement.
 
-All changes are covered by the test suite (`454 tests / 39 files`) and were
+All changes are covered by the test suite (`457 tests / 39 files`) and were
 verified against a live DSH instance. A full quality-assurance report is in
 [QA.md](QA.md) (that report predates the standalone rebrand, so its identifiers
 refer to the upstream names).
@@ -153,6 +153,19 @@ ordering, and a 366-day cap.
   plain ghost hover wash off the selected chip. Range labels no longer wrap;
   below 460px the one picker reflows as a 4 × 2 grid so all eight chips stay
   single-line at 390px without horizontal overflow.
+- **Redesigned header + framed toolbar (`0.3.0`).** The standalone page's bare
+  "back + title" line became a DSH-native header card: back crumb, a soft
+  business-tinted brand tile, the title with a one-line subtitle, and a quiet
+  "Local data only" scope pill on the right. The range/action toolbar sits in
+  its own framed control bar, so the page opens with two calm surfaces instead
+  of a floating row. The Plugins-page mount keeps no duplicate chrome.
+- **Host route admission + `engines.dsh` floor (`0.3.0`).** `/usage-panel-plus/api`
+  is registered with explicit `auth: 'required'`: the DSH WebServer requires a
+  live authenticated Peer before the handler runs, and `engines.dsh: ">=0.2.3"`
+  stops hosts without the route `auth` policy from loading the package. The
+  plugin's Host/Origin trust fence remains as a second layer. Verified with an
+  unauthenticated probe: `/usage-panel-plus/api/status` answers `401 unauthorized`
+  without the DSH session cookie and `200` with it.
 - **Performance**: `tsdown` resolves dependencies via `module` before `main`,
   so lucide-react tree-shakes from ~1500 icons to the nine actually imported
   (`client.js` 750 KB → ~207 KB). `colorForModel` uses a memoized Map, heavy
@@ -187,7 +200,7 @@ ordering, and a 366-day cap.
 - `pnpm install --frozen-lockfile` (with `unrun` pinned as a devDependency;
   `prepare` was removed so an install does not trigger a build on Node 20)
 - `pnpm typecheck` → 0 errors (`strict` + `noUncheckedIndexedAccess`)
-- `pnpm test` → 454 tests / 39 files
+- `pnpm test` → 457 tests / 39 files
 - Build reproduces `lib/index.js`, `lib/client.js`, `lib/client-registry.js`
 - Live API probes across all presets; independent store-vs-API reconciliation
   reports zero difference on totals, models, and daily buckets

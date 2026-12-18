@@ -281,6 +281,11 @@ describe('POST /usage-panel-plus/api/reset', () => {
 
   it('delegates the wipe+rebuild to the pipeline and answers with status', async () => {
     const route = buildUsageRoute({} as never, deps().deps)
+    // Host route admission is explicit and mandatory: DSH WebServer enforces a
+    // live authenticated Peer for `required` routes before the handler runs.
+    expect(route.kind).toBe('prefix')
+    expect(route.path).toBe('/usage-panel-plus/api')
+    expect(route.auth).toBe('required')
     const res = mockRes()
     await route.handler(post('/usage-panel-plus/api/reset'), res)
     expect(res.jsonStatus).toBe(200)

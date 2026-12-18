@@ -36,38 +36,94 @@
   max-width: 960px;
 }
 
-/* The standalone panel's back control. Only the main panel renders this seat —
-   the Plugins page entry already sits inside the page's own chrome, which
-   draws its own crumb back to the bundle list. The spacing matches the gap the
-   panel keeps between its own sections.
+/* The standalone panel's header. Only the main panel renders this seat — the
+   Plugins page entry already sits inside the page's own chrome, which draws
+   its own crumb back to the bundle list.
 
-   The row also carries the panel's former 28px top inset: it starts at the
-   window's top edge, so the whole strip above the back control drags the
-   window (Electron app-regions are geometry, not stacking, so a strip owned by
-   the scrolling container would subtract itself from the drag row beneath
-   it). */
+   `.backRow` still owns the panel's 28px top inset, on its own box at the
+   window's top edge: Electron app-regions are geometry, not stacking, so the
+   strip above the header card must stay on the drag row rather than on the
+   scrolling `.page` container. Inside it, `.topBar` is the DSH-native header
+   surface: back crumb, brand tile, title + one-line scope note, and a quiet
+   "local data only" pill. */
 .backRow {
   display: flex;
-  align-items: center;
-  gap: 10px;
   box-sizing: border-box;
   padding-top: 28px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--usage-radius-frame);
+  /* A whisper of the DSH business accent at the top-left corner gives the
+     header an identity without turning it into a coloured banner. */
+  background:
+    radial-gradient(120% 170% at 0% 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent), transparent 58%),
+    var(--usage-fill-frame);
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.topBarLead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .back {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 0 auto;
+}
+
+.topBarDivider {
+  width: 1px;
+  height: 26px;
+  flex: 0 0 auto;
+  background: var(--dsw-alias-border-l2);
+}
+
+.brandTile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);
+  border-radius: var(--usage-radius-inner);
+  background: var(--dsw-alias-state-business-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 /* The standalone panel's own heading. The Plugins page renders the panel
    inside its page chrome (title + crumb), so only the standalone entry carries
-   this line; it sits on the drag row beside the back control. */
+   this line. */
 .pageTitle {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
+  line-height: 1.25;
   letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
   white-space: nowrap;
@@ -76,12 +132,73 @@
   min-width: 0;
 }
 
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+.pageSubtitle {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--usage-ink-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-width: 0;
+}
 
+/* Scope disclosure: this panel measures only this host's DSH traffic. */
+.scopePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: var(--usage-hairline);
+  border-radius: 11px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--usage-ink-label);
+  font-size: var(--usage-font-meta);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.scopeDot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+@media (max-width: 640px) {
+  .scopePill {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .topBar {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .topBarLead {
+    gap: 10px;
+  }
+
+  .topBarDivider {
+    display: none;
+  }
+
+  .brandTile {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* The shared --usage-* scale lives on BOTH the standalone `.page` wrapper
+   (so its header card and subtitle can use the same tokens) and `.panel`
+   (the Plugins-page mount, which has no `.page` wrapper). */
+.page,
+.panel {
   /* ── one type + geometry scale for the whole panel ──────────────────────
      Every section repeats the same three surfaces (a framed list, a card, a
      row) and the same three text tiers (identity, value, meta). Before this
@@ -115,6 +232,13 @@
   --usage-shadow-card: var(--dsw-shadow-lv1);
 }
 
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
 /* ── toolbar ───────────────────────────────────────────────────────────── */
 
 /* The toolbar wraps as a WHOLE: the range picker on the left, the action pair on
@@ -128,6 +252,12 @@
   /* A wrapped row must not hug: the action pair drops to its own line at narrow
      widths, and 12px would let it collide with the chips above it. */
   row-gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 12px;
+  border: var(--usage-hairline);
+  border-radius: var(--usage-radius-frame);
+  background: var(--usage-fill-frame);
 }
 
 /* Each picker (time range) lives in a framed group: the frame tier radius, and

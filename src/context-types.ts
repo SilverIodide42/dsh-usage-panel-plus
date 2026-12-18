@@ -46,6 +46,11 @@ export interface UsageHttpResponse {
 export interface UsageWebRoute {
   kind: 'exact' | 'prefix'
   path: string
+  /** DSH route admission policy. The host WebServer requires a live
+   *  authenticated Peer before invoking the handler (`auth: 'required'`,
+   *  available since DSH 0.2.3); the plugin's own trust fence stays as a
+   *  second, defence-in-depth check. */
+  auth: 'required'
   handler: (req: UsageHttpRequest, res: UsageHttpResponse) => void | Promise<void>
 }
 

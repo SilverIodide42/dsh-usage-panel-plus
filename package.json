@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-panel-plus",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Standalone DSH web plugin: a usage statistics panel with per-day / per-hour token trend, activity heatmap, cache hit-rate curve, and per-model / per-provider / per-session breakdowns.",
   "icon": "./icon.svg",
   "type": "module",
@@ -40,7 +40,8 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": ">=0.2.3"
   },
   "dsh": {
     "bundle": {

@@ -195,6 +195,11 @@ describe('UsageStatsPanelPage', () => {
     const page = container.firstElementChild as HTMLElement
     expect(page.className).toContain('page')
     expect(page.querySelector('[class*="toolbar"]')).not.toBeNull()
+    // Redesigned header: brand title + subtitle + scope pill live inside the
+    // standalone page's top bar (the Plugins-page mount carries none of them).
+    expect(container.querySelector('[class*="topBar"]')).not.toBeNull()
+    expect(screen.getByText('pageSubtitle')).toBeTruthy()
+    expect(screen.getByText('localOnly')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'rangePreset.7' })).toBeTruthy()
     // The standalone entry — and only it — carries the back control: the Plugins
     // page entry sits in that page's own chrome, which draws its own crumb back

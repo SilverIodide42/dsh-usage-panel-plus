@@ -95,13 +95,28 @@ export function UsageStatsSection(props: UsageStatsSectionProps): JSX.Element {
 export function UsageStatsPanelPage(props: UsageStatsPanelPageProps): JSX.Element {
   return (
     <div className={css.page}>
-      <div className={css.backRow}>
-        <Button size="sm" variant="ghost" className={css.back} onClick={props.goBack}>
-          <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
-          {props.t('back')}
-        </Button>
-        <h1 className={css.pageTitle}>{props.t('nav')}</h1>
-      </div>
+      <header className={css.backRow}>
+        <div className={css.topBar}>
+          <div className={css.topBarLead}>
+            <Button size="sm" variant="ghost" className={css.back} onClick={props.goBack}>
+              <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
+              {props.t('back')}
+            </Button>
+            <span className={css.topBarDivider} aria-hidden="true" />
+            <span className={css.brandTile} aria-hidden="true">
+              <StatsIcon size={18} />
+            </span>
+            <div className={css.titleBlock}>
+              <h1 className={css.pageTitle}>{props.t('nav')}</h1>
+              <p className={css.pageSubtitle}>{props.t('pageSubtitle')}</p>
+            </div>
+          </div>
+          <span className={css.scopePill}>
+            <span className={css.scopeDot} aria-hidden="true" />
+            {props.t('localOnly')}
+          </span>
+        </div>
+      </header>
       <UsageStatsPanel t={props.t} />
     </div>
   )

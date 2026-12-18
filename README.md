@@ -20,7 +20,7 @@
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-454%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-457%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -28,7 +28,7 @@
 
 | | 本插件 | 上游 0.3.4 |
 |---|---|---|
-| 包名 / 版本 | `dsh-usage-panel-plus@0.2.1` | `dsh-usage-statistics-panel@0.3.4` |
+| 包名 / 版本 | `dsh-usage-panel-plus@0.3.0` | `dsh-usage-statistics-panel@0.3.4` |
 | bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | 路由前缀 | `/usage-panel-plus/api` | `/usage/api` |
 | 存储域 | `usage_panel_plus` | `usage_history` |
@@ -59,15 +59,15 @@
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit，0 error（strict + noUncheckedIndexedAccess）
-pnpm test          # 构建 + 454 tests / 39 files
+pnpm test          # 构建 + 457 tests / 39 files
 ```
 
 ### 安装到本机 DSH
 
-作为独立插件安装（包名 `dsh-usage-panel-plus@0.2.1`，与上游 `dsh-usage-statistics-panel` 不冲突）：
+作为独立插件安装（包名 `dsh-usage-panel-plus@0.3.0`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.0
 ```
 
 或从本仓库源码构建后，把产物（`lib/index.js` 宿主半、`lib/client.js` 与
@@ -125,24 +125,20 @@ DSH web 插件的用量统计面板：按天 / 按小时的 Token 趋势、GitHu
 作为独立插件安装（包名 `dsh-usage-panel-plus`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.0
 ```
 
 装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）：client 半的改动 DSH 会热加载，无需重启；仅 host 半（采集/存储/路由）更新时需要重启 DSH。由于包名与版本都独立，市场不会把它当作上游的「升级」，装任一方都不会覆盖另一方。
 
 插件挂载后有两个入口：左侧栏 **新会话** 下方的 **用量面板** 行，或在 **插件** 页里进入 **已安装** → `dsh-usage-panel-plus` 的详情页（卡片与详情页的标题、描述、图标取自本包的 `locale/*.json` 与 `icon.svg`，随界面语言在简体 / 繁体 / 英文之间切换）。两处渲染的是同一个面板；**独立面板左上角有返回按钮**，点击即回到进入它之前的界面（会话、插件页或其它面板）。
 
-**兼容性**：本插件的 `0.1.0` 是独立首发版本，支持 DeepSeek Harness `>= 0.1.7-rc.1`；本包没有更老的版本可选，上游历史版本号不适用于本包。
-
-`/usage-panel-plus/api` 的信任围栏也按宿主代际取源：`0.2.1-alpha.2` 起官方把显式授权移到 `webStartup`、删除 `webRuntime`，并新增「接受监听端自身 bind 地址」；此前 `webRuntime.trustedHosts`（含绑定时采样的局域网地址）才是官方围栏接入的那一份。插件按 `webRuntime` → `webStartup` 的顺序读，并始终把 `webServer.host` 当作可接受的 bind 字面量（未指定地址拼写除外），两代都与官方同语义放行/拒绝。
+**兼容性**：本版本要求 DeepSeek Harness `>= 0.2.3`（`package.json` 的 `engines.dsh`）。`/usage-panel-plus/api` 在宿主 WebServer 注册时显式声明 `auth: 'required'`：DSH 0.2.3 起 WebServer 先做路由准入，只有带有效认证 Peer 的请求才会进入 handler；插件自带的 Host/Origin 信任围栏继续保留作第二层防线。需要更老宿主（`>= 0.1.7-rc.1` 且 `< 0.2.3`）的用户请留在 `0.2.1`。本版本已在 DSH `0.3.0-rc.4` 上实机验证。
 
 > **已知差异**：官方那两个统计条目会跟随「性能与用量显示」偏好（紧凑档只留速度 / 只留缓存命中），本插件的遮蔽条目不跟随，始终渲染详细读数。该偏好的数据源在 ui-chat 私有的 config form 里，跨插件直读属于易碎耦合，故这里选择不实现——两代宿主上行为一致，并非 `0.2.1-alpha.2` 引入的差异。
 
 底部信息栏那一行按宿主容器自适应：`0.1.6-alpha.2` 起宿主把它放进与上下文占用环并排的 flex 行里（居中、间距、顶距与侧边距都由该容器负责），`0.1.6-alpha.1` 及以前它仍自持内容宽度、左右侧边距与 4px 顶距——同一份构建在两种宿主上都对齐。
 
-> peer 依赖中的 `@deepseek-ai/*` 只表达能力下界（`>=0.1.7-rc.1` 是插件用到的最早接口面），并全部标记为 optional。按 semver 的预发布规则，该范围只匹配同一 tuple 的预发布版——`0.1.7-rc.2` 判为满足，而下一个预发布行（`0.1.8-rc.1`）仍判不满足——所以实际支持的宿主版本以本段说明为准，不依赖 npm 的 peer 校验。
-
-> **旧宿主用户**：`0.1.6-alpha.2` 及更早的 DeepSeek Harness 请安装本插件 `0.3.0` 及之前的版本。宿主在 `0.1.7` 线把 `@deepseek-ai/dsh-client-ui-primitives` 的图标导出整体改为字重命名（`*Outline16` → `*OutlineRegular` / `*Medium`），两代导出名**无交集**：旧名在 `0.1.7+` 上解析为 `undefined`，会让底部信息栏渲染失败——一份构建无法同时服务两代。
+> peer 依赖中的 `@deepseek-ai/*` 只作类型与能力参考并全部标记为 optional；实际支持范围由 `engines.dsh: ">=0.2.3"` 单独决定。需要 `0.1.6-alpha.2` 及更早宿主的用户请安装 `0.2.1` 或对应历史版本。
 
 ## 数据来源
 

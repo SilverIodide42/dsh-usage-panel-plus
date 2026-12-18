@@ -278,7 +278,10 @@ export function buildUsageRoute(ctx: Context, deps: RoutesDeps): UsageWebRoute {
       writeError(res, err)
     }
   }
-  return { kind: 'prefix', path: '/usage-panel-plus/api', handler }
+  // Host route admission is explicit: DSH WebServer requires a live,
+  // authenticated Peer before this handler is called. Our trust fence below
+  // remains as a second layer (loopback/trusted Host + same-Origin).
+  return { kind: 'prefix', path: '/usage-panel-plus/api', auth: 'required', handler }
 }
 
 export type { BackfillStatus, UsageStatsRange, UsageStatsRequest }

@@ -22,7 +22,7 @@ English | [中文](README.md)
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-454%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-457%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -30,7 +30,7 @@ English | [中文](README.md)
 
 | | This plugin | Upstream 0.3.4 |
 |---|---|---|
-| Package / version | `dsh-usage-panel-plus@0.2.1` | `dsh-usage-statistics-panel@0.3.4` |
+| Package / version | `dsh-usage-panel-plus@0.3.0` | `dsh-usage-statistics-panel@0.3.4` |
 | Bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | Route prefix | `/usage-panel-plus/api` | `/usage/api` |
 | Storage domain | `usage_panel_plus` | `usage_history` |
@@ -74,7 +74,7 @@ Requires **Node ≥ 22** (`tsdown` needs `Promise.withResolvers`).
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, 0 errors (strict + noUncheckedIndexedAccess)
-pnpm test          # build + 454 tests / 39 files
+pnpm test          # build + 457 tests / 39 files
 ```
 
 ### Installing into a local DSH
@@ -83,7 +83,7 @@ Install it as its own plugin — the package name is `dsh-usage-panel-plus`, so
 it does not collide with `dsh-usage-statistics-panel`:
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.0
 ```
 
 Or, from a clone of this repository, drop the built artifacts
@@ -154,30 +154,20 @@ All charts are hand-drawn SVG with no chart library; colours are fixed rank pale
 ## Install
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.2.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.0
 ```
 
 After mounting, **hard-refresh the browser** (Cmd/Ctrl+Shift+R): client-half changes hot-reload in DSH, no restart needed; only host-half updates (collector/storage/routes) require restarting DSH.
 
 Once mounted there are two ways in: the **Usage panel** row in the left rail under New Session, or **Plugins** → **Installed** → `dsh-usage-panel-plus` on its detail page (the card and the detail page take their title, description, and icon from this package's `locale/*.json` and `icon.svg`, following the interface language across Simplified Chinese, Traditional Chinese, and English). Both render the same panel. The standalone panel also carries a **back** control in its top-left corner, returning to whatever was selected before it — the Conversation, the Plugins page, or another plugin's panel.
 
-**Compatibility**: this plugin supports DeepSeek Harness `>= 0.1.7-rc.1`; dev dependencies track host `0.1.7-rc.2`, and the plugin has been exercised on isolated instances of the **stable `0.2.0-rc.2`**, the **pre-release `0.2.1-alpha.2`**, and **`0.2.1-rc.2`** (panel data plus the four fence paths). V3 / V4 session-log compatibility is covered by unit tests (V4 has been the released format since `0.2.0-rc.2`, and the folded fields such as `assistant/message.data.usage` are identical across both). The dual-path backfill (`list`+`inspect` on `0.1.2-rc.1`, `list`+`open`+paged `read`+`close` from `0.1.3-alpha.*`) is retained.
-
-The `/usage-panel-plus/api` trust fence reads its sources per host line too: from `0.2.1-alpha.2` the host moved the explicit authorities onto `webStartup`, deleted `webRuntime`, and began admitting the listener's own bind address; on the earlier lines the authoritative list is `webRuntime.trustedHosts` (the LAN literals sampled at bind time plus the invocation's authorities). The fence reads `webRuntime` then `webStartup`, and always admits `webServer.host` as a bind literal (unspecified spellings excepted), matching the official semantics on both lines.
+**Compatibility**: this version requires DeepSeek Harness `>= 0.2.3` (`engines.dsh` in `package.json`). The `/usage-panel-plus/api` route declares `auth: 'required'` when registered with the host WebServer: from DSH 0.2.3 the WebServer performs route admission first and only requests carrying a live authenticated Peer reach the handler. The plugin's own Host/Origin trust fence remains as a second, defence-in-depth layer. Users on older hosts (`>= 0.1.7-rc.1` and `< 0.2.3`) should stay on `0.2.1`. This version has been verified live on DSH `0.3.0-rc.4`; V3 / V4 session-log compatibility is covered by unit tests, and the dual-path backfill is retained.
 
 > **Known difference**: the two official stat pills follow the performance-usage display preference (its compact mode keeps only the speed, or only the cache hit), while this plugin's shadowing entries always render the detailed reading. That preference lives in ui-chat's private config form, and reading it across plugins would be fragile coupling, so it is deliberately not implemented — the behaviour is identical on both host lines and is not something `0.2.1-alpha.2` introduced.
 
 The bottom-bar row adapts to the container it is rendered in: from `0.1.6-alpha.2` the host places it in a flex row beside the context-occupancy ring (which owns the centring, the gap, the top pad and the side clearance), while through `0.1.6-alpha.1` the row still owns its content width, its side gutters and its 4px top pad — one build stays aligned on both.
 
-> The `@deepseek-ai/*` peer declarations state the capability floor only (`>=0.1.7-rc.1` is the earliest interface surface the plugin uses) and are all marked optional. Under semver's pre-release rule that range matches only the pre-release of the same tuple — `0.1.7-rc.2` satisfies it, while the next pre-release line (`0.1.8-rc.1`) does not — so the supported host versions are those stated in this section rather than npm peer validation.
-
-> **Compatibility**: the first release of this standalone plugin (`0.1.0`)
-> targets DeepSeek Harness `>= 0.1.7-rc.1`. There are no older releases of
-> this package; the version numbers in the upstream project's history do not
-> apply here. On the `0.1.7` line the host renamed the whole
-> `@deepseek-ai/dsh-client-ui-primitives` icon export set to a weight-based
-> scheme (`*Outline16` → `*OutlineRegular` / `*Medium`) with zero overlap
-> between the two generations, so hosts older than `0.1.7` are not supported.
+> The `@deepseek-ai/*` peer declarations are kept for types and capability reference and are all marked optional; the supported host range is decided solely by `engines.dsh: ">=0.2.3"`. Users on hosts older than `0.2.3` (including `0.1.6-alpha.2` and earlier) should install `0.2.1` or the matching historical release.
 
 ## Data source
 

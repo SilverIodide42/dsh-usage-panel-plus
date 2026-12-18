@@ -1,10 +1,10 @@
 {
   "id": "dsh-external/dsh-usage-panel-plus",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "main": "./lib/index.js",
   "description": "Standalone usage statistics panel: per-day / per-hour token trend, activity heatmap, cache hit-rate curve and per-model / per-provider / per-session breakdowns for DSH web",
   "engines": {
-    "dsh": ">=0.1.7-rc.1"
+    "dsh": ">=0.2.3"
   },
   "contributes": {
     "tools": [],
