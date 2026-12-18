@@ -1,6 +1,6 @@
 # dsh-usage-panel-plus — 项目交接文档（HANDOFF）
 
-> 最后更新：2026-12-18 · 当前版本 **0.3.0** · 交接时状态：已构建、测试、部署本机并重启宿主加载；tag / Release 待推，市场条目待更新移除路由准入提示（v0.2.1 已发布且 PR #24026 已合入；npm 未发布）
+> 最后更新：2026-12-18 · 当前版本 **0.3.0** · 交接时状态：已发布并安装（tag `v0.3.0` / Release id 487818753 / 市场 PR #24388 已提交，CI `check` 排队；npm 未发布）
 >
 > 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
 
@@ -30,21 +30,23 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
-- **0.3.0（待发布，本机已部署）**：
+- **0.3.0（已发布并部署）**：
   - **顶栏 + 工具栏重设计**：独立页 `.backRow` 内新增 `.topBar` 卡片——左侧返回按钮 + 竖分隔线 + 36px 强调色品牌图标磁贴 + 18px 标题 + 12px 副标题（`pageSubtitle`），右侧为「仅本机数据」胶囊（`localOnly`，带 6px 强调色圆点）；≤640px 隐藏胶囊，≤480px 收窄内边距并隐藏分隔线。`.toolbar` 改为独立带边框的 control bar 卡片。`--usage-*` 尺度定义移到 `.page, .panel` 共享（此前只在 `.panel` 上，页头在 `.panel` 外，导致 `var(--usage-*)` 解析为空、topBar 背景/圆角失效）。Plugins 页内嵌入口不加重复 chrome；新增 en/zh/zh-TW 文案。
   - **DSH 宿主路由准入**：`UsageWebRoute` 增加必填 `auth: 'required'`；`buildUsageRoute` 返回 `{ kind: 'prefix', path: '/usage-panel-plus/api', auth: 'required', handler }`。`package.json` 增加 `engines.dsh: ">=0.2.3"`（`dsh.plugin.json` 同步；peer 依赖保持 optional 仅作类型参考）。DSH 0.2.3+ 的 WebServer 先做路由准入，只有带 live 认证 Peer 的请求才进入 handler；插件自带 Host/Origin 信任围栏保留为第二层。实测无 cookie 的 GET/POST `/usage-panel-plus/api/status` → `401 unauthorized`（`Cache-Control: no-store`）；带 DSH cookie 的 `verify-live` 通过。旧宿主（<0.2.3）用户应留在 0.2.1。
-  - **验证**：`tsc --noEmit` 0；**457 tests / 39 files**（新增 3 个测试用例：routes 显式 auth、manifest engines floor、独立页 header DOM；另在既有测试补 topBar/toolbar 样式守卫）；实机 `verify-design.mjs` **27/27**（新增顶栏卡片、36px 品牌磁贴、副标题、作用域胶囊、工具栏卡片、390px 隐藏胶囊且不溢出）；`verify-live.mjs` 通过。本机 profile 已同步 0.3.0 且与仓库逐字节一致；宿主半变更已用 `tools/restart-host.ps1` 重启加载（新 `DSH_WEB_URL` = http://127.0.0.1:5235）。截图证据在 `reports/usage-ui-shots/`。
+  - **验证**：`tsc --noEmit` 0；**457 tests / 39 files**（新增 3 个测试用例：routes 显式 auth、manifest engines floor、独立页 header DOM；另在既有测试补 topBar/toolbar 样式守卫）；实机 `verify-design.mjs` **27/27**（新增顶栏卡片、36px 品牌磁贴、副标题、作用域胶囊、工具栏卡片、390px 隐藏胶囊且不溢出）；`verify-live.mjs` 通过。本机 profile 已同步 0.3.0 且与仓库逐字节一致；宿主半变更已用 `tools/restart-host.ps1` 重启加载（重启后当时 `DSH_WEB_URL` = http://127.0.0.1:5235，端口随重启漂移，以运行时为准）。截图证据在 `reports/usage-ui-shots/`。
+  - **tag / Release**：`v0.3.0` 已推（annotated tag `e5b4e64` → commit `325e4c2`）；CI run `50289307771` 成功 → Release id `487818753`，名称 `dsh-usage-panel-plus 0.3.0`，正文已 PATCH 为 0.3.0 说明；资产 `dsh-usage-panel-plus-0.3.0.tgz` **1,212,670 B / sha256 `0cb899411b7d98690664984779d7e151b88e69c31d6667ff88ea94e2df6ef344`**。已下载核对 digest 一致；解包后 `lib/index.js`、`lib/client.js`、`lib/client-registry.js`、`dsh.plugin.json` 与本地构建逐字节相同，`package.json` 仅差 pnpm pack 自动去掉的 `prepublishOnly`。
+  - **市场（awesome-dsh-plugin）**：新 PR [#24388](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24388)（open / mergeable，`check` 排队中；分支 `update-usage-panel-plus-0.3.0` head `c870606`）——把 `tarball:` 从 v0.2.1 指向 v0.3.0，并从 `description.en/zh` 移除维护者在 `664ad7aa77` 加的路由准入提示（diff +3−3）。
 - **0.2.1（已发布并部署）**：修复时间范围选中态不可辨——active chip 由 `--dsw-alias-bg-layer-1`（亮色白 / 暗色 #232324）改为 DSH 原生柔和强调芯片配色：`--dsw-alias-state-business-tertiary` 底 + 强调色文字（`--dsw-alias-state-business-primary` 70% 混 `--dsw-alias-label-primary`），悬停时底色再混入 6% 强调色（与 DSH 自带 chip 同配方），避免实心黑白 pill 过于突兀；范围标签 `white-space: nowrap`，≤460px 时同一分段控件排成 4 × 2 网格（390px 下无换行、无横向溢出）。`lib/client.js`、`lib/client-registry.js` 已重建并同步到本机 profile（版本号同步 0.2.1），宿主半未改，无需重启，刷新页面即生效。
   - **tag**：`v0.2.1` 已推（指向 `9666ea8`，annotated tag `a69fc43`）；CI workflow `release` run `50069461543` 成功。
   - **GitHub Release**：id `486457670`，名称 `dsh-usage-panel-plus 0.2.1`，正文已 PATCH 为 0.2.1 修复说明；资产 `dsh-usage-panel-plus-0.2.1.tgz` **1,211,374 B / sha256 `ee28a8fe5b4a904d1901910d6e3f9469d3b8c7fdc6bc4677ecdbe79fc811765d`**。已下载核对 digest 一致，解包后 `lib/index.js`、`lib/client.js`、`lib/client-registry.js` 与本地构建逐字节相同（`package.json` 仅差 pnpm pack 自动去掉的 `prepublishOnly`）。
   - **市场（awesome-dsh-plugin）**：PR #24026 已于 2026-12-17T22:55:54Z 合入（merge commit `7ca80ee`），市场条目已指向 v0.2.1。随后维护者提交 `664ad7aa77` 在 `description.en/zh` 补充了「注册了未接入 DSH 路由准入的 HTTP 路由」提示；0.3.0 补齐准入后需提交更新移除该提示。
-- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843`、0.2.1 修复 `cf7c300`、交接状态 `9666ea8`、0.2.1 发布状态 `c9e5389`；0.3.0 改动待提交/推送。
+- **git**：`main` 含 v0.2.0 发布提交 `2fb92f7`、交接文档 `8b8a843`、0.2.1 修复 `cf7c300`、交接状态 `9666ea8`、0.2.1 发布状态 `c9e5389`、0.3.0 提交 `325e4c2`（已推送 origin/main，tag `v0.3.0` 指向它）；发布状态文档提交随本次更新推送。
 - **tag**：`v0.2.0` 已推。
 - **GitHub Release**：`v0.2.0`，Release id `486404612`，由仓库自带 `.github/workflows/release.yml` 在推 tag 后自动创建并上传资产；之后已用 PATCH 更新正文。
   - 资产：`dsh-usage-panel-plus-0.2.0.tgz`，**1,210,764 B**，sha256 `3f81d8e5e02704a37c9a3455857099f35a4827917086229940da1f75b44032c5`
   - 已验证：解包后的 `lib/index.js`（88,707 B）与 `lib/client.js`（211,753 B）和本地构建**逐字节相同**。
 - **市场（awesome-dsh-plugin）**：PR [#24026](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24026)（open / mergeable），只把 `data/plugins/SilverIodide42__dsh-usage-panel-plus.yml` 的 `tarball:` 指向 v0.2.0；0.1.3 的 PR #16862 已合并。合并前市场条目仍指向 0.1.3。
-- **本机 profile**：`package.json` / `dsh.plugin.json` / `lib/**` 已同步 0.3.0，与仓库逐字节一致；0.3.0 修改了宿主半（路由 `auth: 'required'` + engines），已重启宿主加载，当前 `DSH_WEB_URL` = http://127.0.0.1:5235。
+- **本机 profile**：`package.json` / `dsh.plugin.json` / `lib/**` 已同步 0.3.0，与仓库逐字节一致；0.3.0 修改了宿主半（路由 `auth: 'required'` + engines），已重启宿主加载（重启后端口会漂移，以运行时 `DSH_WEB_URL` 为准）。
 - **npm**：未发布。本机无 npm 登录凭据，且包名 `dsh-usage-panel-plus` 在 npm 未被占用；需要用户本人先 `npm login`（不要在对话里要 token），再跑 `tools\publish-npm.ps1`。
 
 ### 版本历史
