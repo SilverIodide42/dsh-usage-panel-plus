@@ -397,51 +397,61 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
   return (
     <div className={css.panel} data-dsh-usage-panel-plus-glass="panel" aria-busy={loading} ref={panelRef}>
       <div className={css.toolbar}>
-        <div className={css.group} data-dsh-usage-panel-plus-glass="group" role="group" aria-label={t('range')}>
-          {RANGE_PRESETS.map((r) => (
+        <div className={css.rangeDock}>
+          <div className={css.group} data-dsh-usage-panel-plus-glass="group" role="group" aria-label={t('range')}>
+            {RANGE_PRESETS.map((r) => (
+              <Button
+                key={r}
+                size="sm"
+                variant="ghost"
+                className={clsx(css.segItem, range === r && css.segActive)}
+                aria-pressed={range === r}
+                onClick={() => setRange(r)}
+              >
+                {t(`rangePreset.${r}` as UsageStatsKey)}
+              </Button>
+            ))}
             <Button
-              key={r}
               size="sm"
               variant="ghost"
-              className={clsx(css.segItem, range === r && css.segActive)}
-              aria-pressed={range === r}
-              onClick={() => setRange(r)}
+              className={clsx(css.segItem, range === 'custom' && css.segActive)}
+              aria-pressed={range === 'custom'}
+              onClick={() => setRange('custom')}
             >
-              {t(`rangePreset.${r}` as UsageStatsKey)}
+              {t('rangeCustom')}
             </Button>
-          ))}
-          <Button
-            size="sm"
-            variant="ghost"
-            className={clsx(css.segItem, range === 'custom' && css.segActive)}
-            aria-pressed={range === 'custom'}
-            onClick={() => setRange('custom')}
-          >
-            {t('rangeCustom')}
-          </Button>
-        </div>
-        {range === 'custom' && (
-          <div className={css.customRange}>
-            <Input
-              type="date"
-              className={css.dateInput}
-              value={customFrom}
-              max={customTo || undefined}
-              onChange={(e) => setCustomFrom(e.target.value)}
-              aria-label={t('from')}
-            />
-            <span className={css.customSep}>–</span>
-            <Input
-              type="date"
-              className={css.dateInput}
-              value={customTo}
-              min={customFrom || undefined}
-              max={localDay(0)}
-              onChange={(e) => setCustomTo(e.target.value)}
-              aria-label={t('to')}
-            />
           </div>
-        )}
+          {/* The custom dates float over the content instead of joining the
+              toolbar's flex flow: selecting Custom must not wrap the right
+              actions or push the cards below down. */}
+          {range === 'custom' && (
+            <div className={css.customPopover} role="group" aria-label={t('rangeCustom')}>
+              <div className={css.customRange}>
+                <Input
+                  type="date"
+                  className={css.dateInput}
+                  value={customFrom}
+                  max={customTo || undefined}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  aria-label={t('from')}
+                />
+                <span className={css.customSep}>–</span>
+                <Input
+                  type="date"
+                  className={css.dateInput}
+                  value={customTo}
+                  min={customFrom || undefined}
+                  max={localDay(0)}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  aria-label={t('to')}
+                />
+              </div>
+              {(!customFrom || !customTo) && (
+                <div className={css.customHint}>{t('customIncomplete')}</div>
+              )}
+            </div>
+          )}
+        </div>
         {/* The toolbar actions are one flex item, not four: the toolbar
             wraps, and actions that wrapped apart would strand the rebuild
             button on a line of its own. The container owns the trailing auto
@@ -494,15 +504,6 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
           </Tooltip>
         </div>
       </div>
-
-      {/* The custom preset applies nothing until BOTH dates are set (`load`
-          returns early on an incomplete pair) and the panel keeps showing the
-          previous range meanwhile. Say so on its own line: inside the toolbar
-          the note made the whole row taller and left the action buttons
-          vertically stranded against it. */}
-      {range === 'custom' && (!customFrom || !customTo) && (
-        <div className={css.customHint}>{t('customIncomplete')}</div>
-      )}
 
       {/* A read is in flight while content is ALREADY on screen: a range
           switch, a manual refresh, an auto-refresh tick. A thin indeterminate

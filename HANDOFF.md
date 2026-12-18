@@ -1,6 +1,6 @@
 # dsh-usage-panel-plus — 项目交接文档（HANDOFF）
 
-> 最后更新：2026-12-18 · 当前版本 **0.3.0** · 交接时状态：已发布并安装（tag `v0.3.0` / Release id 487818753 / 市场 PR #24388 已提交，CI `check` 排队；npm 未发布）
+> 最后更新：2026-12-18 · 当前版本 **0.3.1** · 交接时状态：已构建、测试、同步本机（仅客户端半，刷新页面生效）；tag / Release 待推，市场 PR #24388 待就地更新至 0.3.1（v0.3.0 已发布；npm 未发布）
 >
 > 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
 
@@ -30,6 +30,10 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
+- **0.3.1（待发布，本机已部署）**：
+  - **顶栏卡片统一**：`.topBar` 去掉 `radial-gradient` 与 `--dsw-shadow-lv2`，边框改回 `var(--usage-hairline)`，与 `.toolbar`、`.section`、`.card` 共用同一套表面 recipe（hairline + `--usage-radius-frame` + `--usage-fill-frame`，无阴影）；品牌磁贴仍保留柔和强调色作为唯一识别点。
+  - **自定义范围不挤压布局**：日期输入不再进入 toolbar 的 flex 行，改为 `.rangeDock` 内绝对定位的 `.customPopover`（`top: calc(100% + 10px)`，toolbar 设 `position: relative`）；`customIncomplete` 提示移入浮层；≤460px 时 `.rangeDock` 变 static 让浮层锚定到整个 toolbar 下方，避开换行后的 actions 行并保持在视口内。
+  - **验证**：`tsc --noEmit` 0；**459 tests / 39 files**（新增 page-chrome 统一表面/浮层守卫 + panel 自定义浮层 DOM 断言）；实机 `verify-design.mjs` **30/30**：顶栏与工具栏 bg/border/radius 完全一致，1440 选择自定义前后 toolbar 高 58px、actions (x929,y130) 与首行卡片 y193 不变，浮层 x393..775 / y172..255 且无横向溢出；390 选择自定义前后 toolbar 高 166px、actions y248、首卡 y345 不变，浮层 x37..355 / y334..457（actions bottom 314）无溢出。截图 `reports/usage-ui-shots/v02-light.png`、`v02-dark.png`、`v03-light-custom.png`、`v03-narrow-custom.png`、`verify-design.json`。
 - **0.3.0（已发布并部署）**：
   - **顶栏 + 工具栏重设计**：独立页 `.backRow` 内新增 `.topBar` 卡片——左侧返回按钮 + 竖分隔线 + 36px 强调色品牌图标磁贴 + 18px 标题 + 12px 副标题（`pageSubtitle`），右侧为「仅本机数据」胶囊（`localOnly`，带 6px 强调色圆点）；≤640px 隐藏胶囊，≤480px 收窄内边距并隐藏分隔线。`.toolbar` 改为独立带边框的 control bar 卡片。`--usage-*` 尺度定义移到 `.page, .panel` 共享（此前只在 `.panel` 上，页头在 `.panel` 外，导致 `var(--usage-*)` 解析为空、topBar 背景/圆角失效）。Plugins 页内嵌入口不加重复 chrome；新增 en/zh/zh-TW 文案。
   - **DSH 宿主路由准入**：`UsageWebRoute` 增加必填 `auth: 'required'`；`buildUsageRoute` 返回 `{ kind: 'prefix', path: '/usage-panel-plus/api', auth: 'required', handler }`。`package.json` 增加 `engines.dsh: ">=0.2.3"`（`dsh.plugin.json` 同步；peer 依赖保持 optional 仅作类型参考）。DSH 0.2.3+ 的 WebServer 先做路由准入，只有带 live 认证 Peer 的请求才进入 handler；插件自带 Host/Origin 信任围栏保留为第二层。实测无 cookie 的 GET/POST `/usage-panel-plus/api/status` → `401 unauthorized`（`Cache-Control: no-store`）；带 DSH cookie 的 `verify-live` 通过。旧宿主（<0.2.3）用户应留在 0.2.1。
@@ -59,6 +63,7 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 | **0.2.0** | DSH 原生视觉（圆角/卡片底色/分段控件/图标磁贴/区块卡片/悬停列高亮/深色跟随 `body[data-ds-dark-theme]`/窄屏修复）；后端：每行写串行化（修并发新建行丢样本）、`readJsonBody` 多字节分块解码、compaction 令牌归一化 |
 | **0.2.1** | 时间范围选中态改为 DSH 柔和强调芯片（business tertiary 底 + 强调色文字，悬停加深 6%；明/暗主题清晰且不突兀）；范围标签不换行，≤460px 改 4 × 2 网格，修复 390px 下「30 天」「自定义」逐字折行；新增样式守卫与实机校验（454 tests / 39 files，verify-design 22/22） |
 | **0.3.0** | 顶栏重设计（品牌磁贴 + 副标题 + 仅本机数据胶囊 + 返回）与框架式工具栏卡片；`--usage-*` 尺度移到 `.page, .panel` 共享；路由显式 `auth: 'required'` + `engines.dsh: ">=0.2.3"` 接入 DSH 宿主准入（无凭据 401）；457 tests / 39 files，verify-design 27/27 |
+| **0.3.1** | 顶栏 header 与 toolbar 统一为与卡片/区块相同的表面 recipe（hairline + frame radius + card fill，去阴影/渐变）；自定义日期浮层化（不再把右侧操作按钮与下方卡片挤下去，390px 浮层位于操作行下方且不出界）；459 tests / 39 files，verify-design 30/30 |
 
 ## 4. 开发环境与常用命令
 
@@ -74,7 +79,7 @@ $pnpm='C:\Users\ZYY\AppData\Local\Programs\DeepSeek Harness\resources\runtime\pr
 $env:PATH="$nodeDir;$env:PATH"
 & $node $pnpm install --frozen-lockfile      # 仅在仓库 node_modules 缺失时；绝不在 profile 里跑 pnpm install
 & $node $pnpm run typecheck                  # tsc --noEmit
-& $node $pnpm exec vitest run                # 全量测试：457 tests / 39 files
+& $node $pnpm exec vitest run                # 全量测试：459 tests / 39 files
 & $node $pnpm run build                      # tsdown → lib/index.js、lib/client.js、lib/client-registry.js、lib/types/**
 ```
 
@@ -98,7 +103,7 @@ $env:PATH="$nodeDir;$env:PATH"
 - `src/client/UsageStatsPanel.module.css`：全部样式（`--usage-*` 统一尺度 + DSH 令牌）
 - `src/client/SessionUsage.tsx`、`Donut.tsx`、`ChartTip.tsx`、`Deferred.tsx`、`format.ts`、`csv.ts`、`api.ts`（含 20 s TTL 缓存、`fetchRangeCached`、`rebuildStats`）、`locales.ts`（zh / en / zh-TW）、`StatsLineEnhanced.tsx` + `stats-line-core.ts` + `stats-line-state.ts`、`glass.ts`、`stat-dialog.ts`、`stats-icon.tsx`
 
-测试：`tests/` 共 39 个文件（457 项）。重点：`panel.spec.tsx`、`visual-scale.spec.ts`（样式尺度守卫，含选中态与窄屏网格断言）、`page-chrome.spec.ts`（含新顶栏/工具栏守卫）、`manifest-consistency.spec.ts`（含 engines.dsh 下界守卫）、`backend-hardening.spec.ts`、`routes.spec.ts`（含 auth 准入断言）、`catch-up.spec.ts`、`store.spec.ts`、`store-sessions.spec.ts`、`collector*.spec.ts`、`query*.spec.ts`。
+测试：`tests/` 共 39 个文件（459 项）。重点：`panel.spec.tsx`（含自定义浮层 DOM 断言）、`visual-scale.spec.ts`（样式尺度守卫，含选中态与窄屏网格断言）、`page-chrome.spec.ts`（含统一顶栏表面/浮层守卫）、`manifest-consistency.spec.ts`（含 engines.dsh 下界守卫）、`backend-hardening.spec.ts`、`routes.spec.ts`（含 auth 准入断言）、`catch-up.spec.ts`、`store.spec.ts`、`store-sessions.spec.ts`、`collector*.spec.ts`、`query*.spec.ts`。
 
 ## 6. 验证方法（改完必跑）
 
@@ -115,7 +120,7 @@ $env:DSH_WEB_URL='http://127.0.0.1:<port>'
 
 - 实机 GUI 校验用 `tools/usage-panel-publish/node_modules/playwright-core` + 系统 Chromium：`%LOCALAPPDATA%\ms-playwright\chromium-1234\chrome-win64\chrome.exe`。DSH 的 auth cookie 由 `.credentials.yaml` 的 `client-connection/browser-session` secret HMAC 生成（`verify-live.mjs` / `verify-design.mjs` 里有现成配方）。
 - **部署到本机 profile**：直接拷贝 `lib\index.js`、`lib\client.js`、`lib\client-registry.js`、`lib\types\*`、`package.json`、`dsh.plugin.json` 到 `profiles\desktop\node_modules\dsh-usage-panel-plus\` 对应位置；**改了宿主半必须重启 DSH**（`tools\restart-host.ps1`），重启后端口会变，从运行时 `DSH_WEB_URL` 读新地址。改了 client 只需刷新页面（或在 Playwright 里重新加载）。
-- 0.3.0 实机结果：verify-design **27/27**（在 0.2.1 的 22 项基础上新增 5 项：顶栏卡片圆角/阴影/高度、36px 品牌磁贴 + 副标题、仅本机数据胶囊、工具栏卡片、390px 隐藏胶囊且顶栏不溢出）；范围切换数值变化与趋势图悬停 tooltip/列高亮正常，控制台 0 错误。截图 `reports/usage-ui-shots/`：`v02-light.png`、`v02-dark.png`、`v02-narrow.png`、`v02-light-7d.png`、`verify-design.json`。无凭据探针：POST/GET `/usage-panel-plus/api/status` 均 401。
+- 0.3.1 实机结果：verify-design **30/30**（统一卡片表面、无阴影/渐变、自定义浮层不位移且窄屏不遮挡操作按钮）；截图 `reports/usage-ui-shots/`：`v02-light.png`、`v02-dark.png`、`v02-narrow.png`、`v02-light-7d.png`、`v03-light-custom.png`、`v03-narrow-custom.png`、`verify-design.json`。0.3.0 的无凭据探针结果保持：POST/GET `/usage-panel-plus/api/status` 均 401。
 
 ## 7. 发布流程（下次发版照做）
 

@@ -4,7 +4,7 @@ This document describes what this repository changes relative to
 [upstream `dsh-usage-statistics-panel@0.3.4`](https://github.com/HaoyueQin/dsh-usage-statistics-panel).
 See [NOTICE.md](../NOTICE.md) for the fork and licensing statement.
 
-All changes are covered by the test suite (`457 tests / 39 files`) and were
+All changes are covered by the test suite (`459 tests / 39 files`) and were
 verified against a live DSH instance. A full quality-assurance report is in
 [QA.md](QA.md) (that report predates the standalone rebrand, so its identifiers
 refer to the upstream names).
@@ -166,6 +166,18 @@ ordering, and a 366-day cap.
   plugin's Host/Origin trust fence remains as a second layer. Verified with an
   unauthenticated probe: `/usage-panel-plus/api/status` answers `401 unauthorized`
   without the DSH session cookie and `200` with it.
+- **Unified top-bar cards + floating custom range (`0.3.1`).** The header card
+  and the toolbar now share one surface recipe with the rest of the panel —
+  `--usage-hairline` border, `--usage-radius-frame` radius and
+  `--usage-fill-frame` fill; the header's heavier border, drop shadow and
+  radial tint are gone, leaving the brand tile as its only accent. Choosing
+  **Custom** no longer adds date inputs to the toolbar's flex row: they open in
+  an absolutely positioned popover under the range picker (below the wrapped
+  action row on phones), with the incomplete-pair hint inside it. The toolbar
+  height, the right-side actions and every card below keep their exact
+  positions — at 1440px the toolbar stays 58px tall and the first stat card
+  stays at the same y; the 390px popover fits inside the viewport, sits below
+  the action buttons and never overlaps them.
 - **Performance**: `tsdown` resolves dependencies via `module` before `main`,
   so lucide-react tree-shakes from ~1500 icons to the nine actually imported
   (`client.js` 750 KB → ~207 KB). `colorForModel` uses a memoized Map, heavy
@@ -200,7 +212,7 @@ ordering, and a 366-day cap.
 - `pnpm install --frozen-lockfile` (with `unrun` pinned as a devDependency;
   `prepare` was removed so an install does not trigger a build on Node 20)
 - `pnpm typecheck` → 0 errors (`strict` + `noUncheckedIndexedAccess`)
-- `pnpm test` → 457 tests / 39 files
+- `pnpm test` → 459 tests / 39 files
 - Build reproduces `lib/index.js`, `lib/client.js`, `lib/client-registry.js`
 - Live API probes across all presets; independent store-vs-API reconciliation
   reports zero difference on totals, models, and daily buckets

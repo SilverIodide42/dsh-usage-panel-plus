@@ -63,14 +63,12 @@
   min-width: 0;
   box-sizing: border-box;
   padding: 14px 16px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  /* Same card recipe as `.toolbar`, `.section` and `.card`: one hairline, the
+     frame radius and the shared card fill. Identity comes from the brand tile,
+     not from a heavier border or shadow. */
+  border: var(--usage-hairline);
   border-radius: var(--usage-radius-frame);
-  /* A whisper of the DSH business accent at the top-left corner gives the
-     header an identity without turning it into a coloured banner. */
-  background:
-    radial-gradient(120% 170% at 0% 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent), transparent 58%),
-    var(--usage-fill-frame);
-  box-shadow: var(--dsw-shadow-lv2);
+  background: var(--usage-fill-frame);
 }
 
 .topBarLead {
@@ -245,6 +243,7 @@
    the right. A wrapped segment group is the failure this guards against — see
    `.group`. */
 .toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -332,6 +331,46 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     width: 100%;
     justify-items: stretch;
+  }
+}
+
+.rangeDock {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Custom dates float below the picker: an overlay never changes the toolbar's
+   height, so the right-side actions and the cards below keep their places. */
+.customPopover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 72px);
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--usage-radius-frame);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv3);
+}
+
+@media (max-width: 460px) {
+  .rangeDock {
+    /* Let the popover anchor to the whole toolbar (below the wrapped action
+       row) instead of covering the actions directly under the range grid. */
+    position: static;
+    width: 100%;
+  }
+
+  .customPopover {
+    left: 12px;
   }
 }
 
@@ -494,9 +533,10 @@
    toolbar it grew the whole row and left the action buttons vertically
    stranded against the taller date group. */
 .customHint {
-  margin-block-start: -2px;
+  margin: 0;
   color: var(--usage-ink-meta);
   font-size: var(--usage-font-meta);
+  line-height: 1.4;
 }
 
 /* ── numeric cards ─────────────────────────────────────────────────────── */

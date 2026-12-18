@@ -44,6 +44,19 @@ describe('UsageStatsSection', () => {
     expect(screen.getByRole('button', { name: 'rangeCustom' })).toBeTruthy()
   })
 
+  it('opens the custom date picker as an overlay instead of adding fields to the toolbar row', () => {
+    const { container } = render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'rangeCustom' }))
+    const popover = container.querySelector('[class*="customPopover"]')
+    expect(popover).not.toBeNull()
+    expect(popover!.querySelectorAll('input[type="date"]').length).toBe(2)
+    // Incomplete pair: the hint lives inside the overlay too, never as an
+    // extra in-flow row that would push the cards below.
+    expect(popover!.textContent).toContain('customIncomplete')
+    expect(screen.getByLabelText('from')).toBeTruthy()
+    expect(screen.getByLabelText('to')).toBeTruthy()
+  })
+
   it('marks the "all" chip active when picked, and unmarks the one before it', () => {
     // The chip must be a real toolbar option: picking it flips `aria-pressed`
     // onto 'all' and off whichever preset was active. What it then requests from

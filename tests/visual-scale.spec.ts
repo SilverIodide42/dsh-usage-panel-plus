@@ -306,7 +306,7 @@ describe('the toolbar holds its shape', () => {
     // "30 天" / "自定义" into stacked characters. Labels are nowrap, and below
     // 460px the one group lays out as a 4 × 2 grid instead of being squeezed.
     expect(block('.segItem')).toMatch(/white-space:\s*nowrap/u)
-    expect(css).toMatch(/@media \(max-width: 460px\)\s*\{\s*\.group\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/u)
+    expect(css).toMatch(/@media \(max-width: 460px\)\s*\{[\s\S]{0,400}?\.group\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/u)
   })
 
   it('lets the custom date inputs wrap rather than clip', () => {

@@ -42,21 +42,37 @@ describe('standalone panel chrome', () => {
     expect(backRow).toMatch(/box-sizing:\s*border-box/u)
   })
 
-  it('gives the redesigned header its own framed surface and scope pill', () => {
+  it('gives the redesigned header the shared card surface and scope pill', () => {
     const topBar = block(css, '.topBar')
-    expect(topBar).toMatch(/border:\s*1px solid var\(--dsw-alias-border-l2\)/u)
+    expect(topBar).toMatch(/border:\s*var\(--usage-hairline\)/u)
     expect(topBar).toMatch(/border-radius:\s*var\(--usage-radius-frame\)/u)
-    expect(topBar).toMatch(/box-shadow:\s*var\(--dsw-shadow-lv2\)/u)
+    expect(topBar).toMatch(/background:\s*var\(--usage-fill-frame\)/u)
+    expect(topBar).not.toMatch(/box-shadow:/u)
+    expect(topBar).not.toMatch(/radial-gradient/u)
     const pill = block(css, '.scopePill')
     expect(pill).toMatch(/border-radius:\s*11px/u)
     expect(pill).toMatch(/font-size:\s*var\(--usage-font-meta\)/u)
   })
 
-  it('turns the range/action toolbar into a framed control bar', () => {
+  it('uses one identical surface recipe for header, toolbar and sections', () => {
+    const topBar = block(css, '.topBar')
     const toolbar = block(css, '.toolbar')
-    expect(toolbar).toMatch(/border:\s*var\(--usage-hairline\)/u)
-    expect(toolbar).toMatch(/border-radius:\s*var\(--usage-radius-frame\)/u)
-    expect(toolbar).toMatch(/background:\s*var\(--usage-fill-frame\)/u)
+    const section = block(css, '.section')
+    for (const surface of [topBar, toolbar, section]) {
+      expect(surface).toMatch(/border:\s*var\(--usage-hairline\)/u)
+      expect(surface).toMatch(/border-radius:\s*var\(--usage-radius-frame\)/u)
+      expect(surface).toMatch(/background:\s*var\(--usage-fill-frame\)/u)
+      expect(surface).not.toMatch(/box-shadow:/u)
+    }
+  })
+
+  it('floats the custom range picker so it never reflows the toolbar', () => {
+    const dock = block(css, '.rangeDock')
+    expect(dock).toMatch(/position:\s*relative/u)
+    const popover = /\.customPopover\s*\{([^}]*)\}/u.exec(css.replace(/\/\*[\s\S]*?\*\//gu, ''))?.[1] ?? ''
+    expect(popover).toMatch(/position:\s*absolute/u)
+    expect(popover).toMatch(/top:\s*calc\(100% \+ 10px\)/u)
+    expect(popover).toMatch(/max-width:\s*calc\(100vw - 72px\)/u)
   })
 })
 
