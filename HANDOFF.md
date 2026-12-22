@@ -1,6 +1,6 @@
 # dsh-usage-panel-plus — 项目交接文档（HANDOFF）
 
-> 最后更新：2026-12-22 · 当前版本 **0.3.2** · 交接时状态：发布准备中（本机已部署 0.3.2 构建；待推 tag `v0.3.2` / Release / 市场 PR；npm 未发布）
+> 最后更新：2026-12-23 · 当前版本 **0.3.2** · 交接时状态：已发布并安装（tag `v0.3.2` → commit `b6ffcf5` / Release id 493108411（latest，资产已核对）/ 市场 PR #25614 open+mergeable / `test` 与 `release` CI 均成功；npm 未发布）
 >
 > 新对话开始时，把本文件路径告诉助手即可：`tools/usage-panel-publish/HANDOFF.md`（相对工作区根）。
 
@@ -30,7 +30,8 @@ DSH（DeepSeek Harness）的**独立用量统计面板插件**，改自 HaoyueQi
 
 ## 3. 当前发布状态（交接时）
 
-- **0.3.2（2026-12-22，纳入并发布自 0.3.1 之后的全部本地改动）**：
+- **0.3.2（2026-12-23 发布，纳入 0.3.1 之后的全部本地改动）**：
+  - **发布记录**：GitHub Release [v0.3.2](https://github.com/SilverIodide42/dsh-usage-panel-plus/releases/tag/v0.3.2)（id `493108411`，latest，已 PATCH 为 0.3.2 详细说明）；annotated tag `v0.3.2`（object `8bf561bf10ffb1db45edc22831c8a32466a8c98f`）→ 远端 commit `b6ffcf59f09bc54c6c1ab88c204183ffef0bf348`（`origin/main` 已快进并同步本地；提交 `release: 0.3.2 — UI refresh, resilience and export hardening`，73 files changed）。CI：`release` run `51100685948` 成功、`test` run `51100680057` 成功（均针对 `b6ffcf5`）。资产 `dsh-usage-panel-plus-0.3.2.tgz` **1,272,032 B / sha256 `b991178f85ad61737b175af671eca9f3a58052767523152af01dbb39ac792bc4`**；已重新下载核对 digest 一致，解包后 `lib/index.js`（116,419 B）、`lib/client.js`（261,132 B）、`lib/client-registry.js`（261,206 B）、`dsh.plugin.json` 与本地 0.3.2 构建逐字节相同（嵌入 `package.json` 版本 0.3.2，仅 pnpm pack 去掉 `prepublishOnly`）。市场：新建 PR [#25614](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25614)（分支 `update-usage-panel-plus-0.3.2`，head `0d1c3a0cd5`，base `e62ba9cb`，仅把 `tarball:` v0.3.1→v0.3.2，diff +1/−1，open/mergeable，描述/分类不变；脚本 `tools/update-awesome-032.mjs`）。本机 profile 的 `package.json` / `dsh.plugin.json` / `README*.md` / `NOTICE.md` / `docs/design.md` / `lib/**` 已同步 0.3.2，与仓库一致；运行中的宿主进程仍需整体重启才加载新 `lib/index.js` 宿主半。发布前准备提交在本地为 `b34091d`，GitHub API 生成的远端等价提交树 SHA 相同（`d2ca5c18…`）但 SHA 为 `b6ffcf5`，本地 refs 已对齐远端；`docs/ENHANCEMENTS.md` 增加 0.3.2 变更段，README/NOTICE 安装版本引用更新为 0.3.2。npm 仍未发布（本机凭据只能走 GitHub API）。
   - **顶栏返回行移除**：去掉独立主面板顶部的整行返回/标题卡片（`header.backRow` / `.topBar`、返回按钮、品牌磁贴、标题副标题与「仅本机数据」胶囊），移除 `goBack` 历史重建与 `layout` 服务依赖，`inject` 只保留 `slots`/`locale`；`UsageStatsPanelPage` 顶部改为空的 `.topInset`（28px 高、`aria-hidden`、`data-window-drag`，仍由内容列自己的行承载窗口拖拽几何）；三份字典删除 `back`/`pageSubtitle`/`localOnly`，旧 CSS 规则与面板导航历史测试文件删除。
   - **工具栏左右统一风格**：左侧时间范围仍是轨道 + 胶囊；右侧「刷新 / 导出 CSV / 自动刷新 / 重建统计」从四个独立 outline 按钮改为同一款轨道（gap 2 / padding 3 / 边框 / 12px 圆角 / overlay 55% 底）中的四个 ghost 胶囊（28px 高、8px 内圆角、12px 字、92px 最小宽度，均带 `actionItem`）。自动刷新开启复用左侧选中态的 business tertiary 底 + 强调色文字 + 轻阴影 + 500 字重及 6% 悬停加深；重建统计确认态保留警示红底/字，但同样使用圆角、轻阴影与 500 字重。≤460px 时四个按钮与左侧网格呼应，排成 2 × 2、轨道宽与左组一致。`page-chrome.spec.ts` 新增轨道/空闲态/开启态/确认态/手机网格守卫，`panel.spec.tsx` 检查四个 `actionItem` 与自动刷新开关类切换；`tools/usage-panel-verify/verify-design.mjs` 增加左右轨道与空闲胶囊计算样式逐项相同、自动刷新开启态与选中范围芯片逐项相同、重建确认红胶囊及失焦取消、深色主题与 390px 2×2 检查。
   - **自定义日期选择重做**：弃用原生 `<input type="date">` 与旧 `.customRange` / `.dateInput` / `.customSep` 样式，新增纯函数 `date-range.ts`（严格日期校验、UTC 日历运算、周一开头固定六周网格、366 天边界）与 `DateRangePicker.tsx` 浮层月历。打开由「自定义」胶囊切换（`aria-haspopup="dialog"` / `aria-expanded`），预填当前已提交范围或当前预设对应的实际 from/to，**打开本身不提交范围、不发请求**；旧预设仍保持唯一选中胶囊，Custom 仅显示静默的 open 态。单月 340px 浮层沿用 12px 外圆角 / 8px 内圆角：上/下月导航（当月时禁用下月）、7 列周标题、固定 6 周日期格、过去可点 / 未来禁用、今天带强调色描边；第一次点击开始新草稿（清空结束日），第二次点击完成，更早的第二击自动翻转起止；端点用与工具栏一致的业务强调色选中胶囊，区间内用 50% 更浅底色，底部显示起止日期与「共 N 天」。超过 366 天时显示内联错误并禁用「应用」，改选合法日期后自动恢复；「应用」一次性设置自定义范围并关闭、切回唯一选中胶囊，取消 / Esc / 点击外部丢弃草稿，Esc 与取消把焦点还给触发按钮。≤460px 浮层锚定到整个 toolbar 下方、宽 318px 且不改变 toolbar 高度、右组按钮或首卡位置。
