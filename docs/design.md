@@ -71,15 +71,27 @@ Token 桶语义：`inputTokens` 是 uncached input（即缓存 miss 侧），`ca
 
 ### index.tsx — 面板与侧栏入口注册
 
-本插件注册三个面板相关槽位：`plugins.bundle.config`（keyed，键为本 bundle 的 npm 包名）把面板渲染进插件页里该组合包的详情页；`main`（keyed，键 `usage-panel-plus`）把它注册成一个全局主面板；`sidebar.panellist`（list，id `usage-panel-plus`，order 30）在左侧栏「新会话」下方加一行，点击即切到该主面板。面板因此由**同一组件渲染在两处**，`UsageStatsPanelPage` 用与插件页相同的 960px 内容列包住它（模块 css 的 `.page` 镜像插件页自己的 `.page`：左右与底部内边距、前景色 token 逐条对齐——**唯顶部那 28px 例外**，它落在返回行 `.backRow` 自己的盒子上。主面板贴着窗口左上角，若把这 28px 画在滚动容器上，顶部条带就归属容器而不参与窗口拖拽；宿主的两个页面型插件 `ui-plugin-manager`（`.pageHead`/`.detailTop`）与 `ui-schedule` 出于同一原因把该内边距移到头部行。搬移前后渲染逐像素一致），两处外观一致。locale 座绑定 `usagePanelPlus` 命名空间（en/zh/zh-TW 三份字典）；面板数值格式化跟随当前语言——中文显示 亿/万（简）或 億/萬（繁），英文用 K/M/B 图表惯例。组件经 `/usage-panel-plus/api` fetch 数据，不直接触 ctx（返回控制是唯一例外：主面板的 `goBack` 经槽位 `inject` 传入，见下）。
+本插件注册三个面板相关槽位：`plugins.bundle.config`（keyed，键为本 bundle 的 npm 包名）把面板渲染进插件页里该组合包的详情页；`main`（keyed，键 `usage-panel-plus`）把它注册成一个全局主面板；`sidebar.panellist`（list，id `usage-panel-plus`，order 30）在左侧栏「新会话」下方加一行，点击即切到该主面板。面板因此由**同一组件渲染在两处**，`UsageStatsPanelPage` 用与插件页相同的 960px 内容列包住它（模块 css 的 `.page` 镜像插件页自己的 `.page`：左右与底部内边距、前景色 token 逐条对齐——**唯顶部那 28px 例外**，它落在独立主面板自己的空占位行 `.topInset` 上，并带 `data-window-drag` 保留窗口拖拽几何；主面板不绘制顶部标题/返回行，直接显示面板工具栏）。locale 座绑定 `usagePanelPlus` 命名空间（en/zh/zh-TW 三份字典）；面板数值格式化跟随当前语言——中文显示 亿/万（简）或 億/萬（繁），英文用 K/M/B 图表惯例。组件经 `/usage-panel-plus/api` fetch 数据，不直接触 ctx。
 
 图标资产两处都按宿主风格校准（issue #12）：侧栏行的 `stats-icon.tsx` 用 lucide `BarChart3`，但线宽取 1.5 而非 lucide 默认的 2——24 网格缩到宿主的 16px 格，2 是 1.33px，比官方面板行（16 网格 stroke 1，`ICON_REGULAR_STROKE`）重三分之一，1.5 恰为 1px；插件卡 `icon.svg` 的命中率趋势线则改成只含两个拐点的折线（起点 + 两个拐点 + 终点），因为 36px 画布上原三段贝塞尔的起伏只剩一两像素，读作无意义的扭曲。
 
-范围选择器提供 今日 / 最近 3 天 / 7 / 14 / 30 / 90 天 / 自定义（默认 30 天）。前两者驱动小时粒度趋势：标题切到「按小时 Token 趋势」，横轴 0 点显示日期、其余显示 `HH:00`，抽稀沿用既有的 `labelEvery`；统计卡片、热力图、模型/供应商图表的口径不变，`activeDays` 始终按天去重。
+范围选择器提供 今日 / 最近 3 天 / 7 / 14 / 30 / 90 天 / 自定义（默认 30 天）。前两者驱动小时粒度趋势：标题切到「按小时 Token 趋势」，横轴 0 点显示日期、其余显示 `HH:00`，抽稀沿用既有的 `labelEvery`；统计卡片、热力图、模型/供应商图表的口径不变，`activeDays` 始终按天去重。自定义范围由 `DateRangePicker.tsx` 的浮层月历承担：纯函数 `date-range.ts` 负责严格日期校验、UTC 日历运算、周一开头固定六周的网格与 366 天上限；草稿状态只活在对话框挂载期间，打开不提交范围也不发请求，应用时一次性设置起止日期并切到 `custom`；取消 / Esc / 点击外部丢弃草稿，Esc 与取消把焦点还给触发按钮。日历禁用未来日期，先点开始再点结束（更早的结束日自动翻转），端点沿用选中胶囊配方、区间内日期用更浅的强调底色、今天带圈；原生 `<input type="date">` 已完全移除。
 
-### index.tsx — 主面板的返回控制
+### ChartTip — 悬停详情的统一结构
 
-独立主面板左上角有返回按钮，回到**进入该面板之前**的界面。宿主**没有**面板历史——`ctx.layout` 只写当前选中项（`ILayout` 仅暴露 `selectPanel` 与 `panelInfo`），所以历史由本插件自己重建：apply 订阅 `ctx.layout.panelInfo`（`inject` 因此增加 `layout`），每当 `usage-stats` 成为选中项就记下它替换掉的那个 key——读者从会话、插件页还是别的面板进来，目标都对。`selectPanel` 对已注销的 key 会抛错，而抛错会把读者困在面板里，所以目标不可用时回退到 `selectPanel(null)`（回到当前会话；`null` 永远是合法选择）。按钮只画在独立主面板：插件页那个入口在宿主自己的 chrome 里，本就有回到组合包列表的面包屑。图标取自已依赖的 `lucide-react`，不再引入 primitives 图标名去跟宿主改名保持同步。
+四类图表悬停提示都由 `ChartTip` portal 到 `document.body`（z-index 1100，`role="tooltip"`），内容统一为 `.tipTitle`（模型环用 `modelNameOf` 友好名，副标题 `.tipSub` 给出供应商/用途）/ `.tipMetrics`（左标签、右精确值，等宽数字）/ `.tipBreakdown`（细分隔线、`.tipSectionLabel` 标题、`.tipRow` 的色块-名称-数值三列）。热力图、趋势、模型环、供应商环各使用 `tipTokens`/`tipRequests`/`tipCacheRate`/`tipTotalTokens`/`tipShare` 等语义键，文案在 en / zh / zh-TW 三份字典中同步。因为 portal 脱离 `.page/.panel` 的 token 继承域，`.tip` 自己重新钉住 `--usage-radius-inner`、`--usage-font-meta` 与三级 ink；定位用 panel 与 viewport 的交集作为可见边界，空间不足时优先翻到锚点上方并保持在窗口内。原生 `title`（卡片说明、模型/会话缓存命中率、会话 ID、操作按钮 Tooltip）同样使用改写后的三语文案，其中模型/会话命中率直接带上真实命中与未命中 Token 数。
+
+### InfoTip — 顶栏标签的统一悬停说明
+
+`InfoTip.tsx` 面向顶栏说明类标签（四个操作按钮、六张指标卡的标题头、环比徽标）：用 `cloneElement` 把鼠标/焦点事件直接挂到子元素上，不插入额外 wrapper，因此工具栏胶囊、卡片布局和子元素自己的 handler（例如重建统计按钮 `onBlur` 解除确认态）保持不变。它内部只在有锚点时渲染同一个 `ChartTip`，正文采用 `.tipTitle` + 可选 `.tipSub`（`操作说明` / `指标说明`）+ `.tipText`；`.tipText` 允许换行，`.cardHead` 与 `.cardDelta` 使用 `cursor: help`、`tabIndex=0` 与 `:focus-visible` 焦点环，tooltip 通过 `useId` 生成的 id 与触发器 `aria-describedby` 关联。hover 与 focus 分开持有，任一仍在则保持显示；`tip-layer.ts` 注册各 owner 的关闭回调，最新悬停/聚焦目标关闭其他提示，保证同一时刻只有一个 tooltip。六张指标卡全部补齐 `hint`（新增 `requestsHint`、`activeDaysHint`，对比徽标使用 `compareTipTitle` + `comparePrev` 的完整口径说明），顶栏不再保留任何原生 `title`。模型/会话行内的缓存命中率与会话 ID 仍保留带具体 Token 数或完整 ID 的原生 `title`，因为它们属于列表行内的紧凑补充信息。
++
++### DateRangePicker — 键盘与边界口径
++
++打开日历时焦点进入当前月唯一 `tabIndex=0` 的日期格（选中结束日，否则开始日/今天）；方向键按日或周移动、Home/End 到月初/月末，跨月会自动切换视图并在新月份聚焦目标，目标超过 `today` 时忽略；其余日期为 `tabIndex=-1`，所以 Tab 只经过一个日历停靠点。月导航按钮切换月份时同步重置 roving day 但不抢焦点；Apply 关闭后与 Esc/Cancel 一样把焦点还给 Custom。范围预填只接受 `validRangeSeed` 通过且不晚于 `today` 的日期；「全部」超过 366 天或没有合法种子时打开空草稿并禁用 Apply，不再静默替换成近 30 天。热力图窗口在每次重新加载时按当天滚动，跨午夜手动刷新/自动刷新不再停留旧日。
+
+### index.tsx — 主面板的顶部占位
+
+独立主面板不绘制标题/返回行，也不依赖 `ctx.layout` 记录面板历史；`inject` 只保留 `slots` 与 `locale`。`UsageStatsPanelPage` 在 960px 内容列顶部放一行空的 `.topInset`（高 28px，`aria-hidden`，带 `data-window-drag`），让窗口拖拽区域仍由内容列自己的盒子承载；插件页入口由宿主 chrome 负责标题与面包屑，不带这行占位。
 
 > 侧栏入口刻意**不**走 `sidebar.footer.action`：那个座位是宿主里一条与其它插件共享的 flex 行，注册在那里会与邻居争宽度——两个插件时尚可等分，三个以上就会把彼此的标签挤成省略号（2026-09 实测：256px 行里三个条目各约 85px，而「上下文洞察」一类的标签需要约 126px）。
 

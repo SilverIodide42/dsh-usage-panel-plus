@@ -22,7 +22,7 @@ English | [中文](README.md)
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-459%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-541%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -30,7 +30,7 @@ English | [中文](README.md)
 
 | | This plugin | Upstream 0.3.4 |
 |---|---|---|
-| Package / version | `dsh-usage-panel-plus@0.3.1` | `dsh-usage-statistics-panel@0.3.4` |
+| Package / version | `dsh-usage-panel-plus@0.3.2` | `dsh-usage-statistics-panel@0.3.4` |
 | Bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | Route prefix | `/usage-panel-plus/api` | `/usage/api` |
 | Storage domain | `usage_panel_plus` | `usage_history` |
@@ -74,7 +74,7 @@ Requires **Node ≥ 22** (`tsdown` needs `Promise.withResolvers`).
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, 0 errors (strict + noUncheckedIndexedAccess)
-pnpm test          # build + 459 tests / 39 files
+pnpm test          # build + 541 tests / 48 files
 ```
 
 ### Installing into a local DSH
@@ -83,7 +83,7 @@ Install it as its own plugin — the package name is `dsh-usage-panel-plus`, so
 it does not collide with `dsh-usage-statistics-panel`:
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.2
 ```
 
 Or, from a clone of this repository, drop the built artifacts
@@ -137,14 +137,16 @@ All charts are hand-drawn SVG with no chart library; colours are fixed rank pale
 
 ## Features
 
-- **Time ranges**: today, last 3 / 7 / 14 / 30 / 90 days, **All time**, or a custom from/to pair; today and last 3 days bucket per hour, everything else per day. "All" starts at the earliest day the store holds rather than at a fixed offset from today, and collapses onto today when the store is empty
+- **Time ranges**: today, last 3 / 7 / 14 / 30 / 90 days, **All time**, or a custom from/to pair; today and last 3 days bucket per hour, everything else per day. "All" starts at the earliest day the store holds rather than at a fixed offset from today, and collapses onto today when the store is empty. Custom ranges use a native-style calendar dialog: it opens prefilled with the committed range without changing the data, takes two day clicks to draft a range (a reversed second click swaps the endpoints), disables future days, and shows an inline error with Apply disabled beyond 366 days. Apply commits the pair at once; Cancel, Escape or an outside click discards the draft
 - **Summary cards**: token usage (compact K/M/B headline with the exact count underneath), sessions (**the real conversation count**, with completed turns as its subtitle), requests, active days, average cache hit-rate (with the absolute cached volume), top model. Every card carries a period-over-period badge; when there is no comparison window the badge is simply absent rather than reading "new"
 - **52-week activity heatmap**: GitHub-style day cells, hover for the day's detail; the data window is a fixed year and the column count adapts to the available width (a narrow pane shows fewer weeks), so the chart always spans its container edge to edge
 - **Token trend**: stacked bars with a smooth cache hit-rate curve (Catmull-Rom), bucketed per hour for today / last 3 days and per day otherwise; hover for the per-model breakdown; the plot spans the container width at any size
 - **Model usage**: donut + detail list where **every model is its own row and its own ring segment** — there is no "Other" bucket, and palette hues wrap once the rank exceeds the palette. Each row shows that model's tokens, share and its own cache hit rate. The ring's diameter adapts to the available width between 200 and 280px, centred against the list beside it, and the list scrolls inside a capped viewport
 - **Provider usage**: the same anatomy one dimension up — **every provider is its own row** (own palette, again no "Other"); hovering either side lights the other, and the ring's hover tip lists every model that provider served. Each row expands into the models it served
 - **Session usage**: a conversation list ranked by tokens, each row giving the title (short session id when the log carries none), dominant model, tokens and share, its own cache hit rate, requests, turns and last-active day; opening a row reveals that conversation's internal model split. The list scrolls inside the panel, and requests that could not be attributed to a model are disclosed explicitly
-- **Export and refresh**: one CSV of the current range (summary / day / model / provider / session row shapes, UTF-8 BOM + CRLF), and a 60-second auto refresh that pauses while the page is hidden
+- **Export and refresh**: one CSV of the current range (summary / notice / day / model / provider / session row shapes, UTF-8 BOM + CRLF). `day` is always the calendar date `YYYY-MM-DD`; hourly exports add `hour` (HH), full `bucket` (`YYYY-MM-DDTHH`) and `granularity`, while `lastSeen` is formatted in the host timezone. When sessions exceed the server response cap (200), summary carries `sessionsReturned / sessionsTotal / sessionsTruncated` and a `notice` row discloses the truncation instead of dropping rows silently. Calendar and heatmap windows follow the host `today` from `/api/meta` and future custom dates are rejected. Also includes a 60-second auto refresh that pauses while the page is hidden
+- **Unified toolbar**: Refresh, Export CSV, Auto refresh and Rebuild share the same track-and-chip recipe as the range picker on the left. Auto refresh on reuses the selected range's soft accent chip, while Rebuild keeps its destructive red for the two-press confirmation; on narrow screens the four actions reflow as a 2 × 2 grid
+- **Hover details**: heatmap, token trend, model ring and provider ring tooltips share one structured title / aligned metrics / labelled breakdown layout with tabular exact tokens, wrapping model names and theme-coloured swatches. The four top-bar actions, six metric-card headings and comparison badges reuse the same `ChartTip` styling through `InfoTip` (heading / context / explanation), are keyboard focusable with `aria-describedby`, and only one hover explanation is visible at a time. All hover copy was rewritten across the three languages; tooltips flip and clamp to stay inside the visible viewport, and a tip taller than the available panel/viewport height is capped and becomes internally scrollable (the pointer can move onto it to scroll; it closes after leaving)
 
 - **Bottom-bar enhancements**: three switches at the bottom of the panel, all in the same framed style and applied instantly — "Precise cache hit rate" (two decimals, e.g. 85.25%), "Session token breakdown" (total, input, cached input, uncached input and output in place of the default input/output pair), and "Streaming throughput" (the speed reading refreshes to a live estimate on every stream delta and hands back to the session's exact figure once the step settles; the estimate starts from DeepSeek's published character density and is calibrated against the chars-per-token ratio measured from the session's own settled steps, and the live rate counts only the token growth actually observed inside the last 2 s and smooths it, so neither a backlog the UI delivered late nor one noisy frame moves the display, and a step that goes quiet holds its last reading instead of dropping back to the session average)
 - **History backfill**: on first enable, the plugin enumerates and replays existing session logs; for a live session the collector attached to mid-flight, its pre-attachment history is recovered on the next boot by replaying the log prefix below the recorded seq boundary, so historical usage is accounted from day one as faithfully as the logs allow
@@ -154,12 +156,12 @@ All charts are hand-drawn SVG with no chart library; colours are fixed rank pale
 ## Install
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.2
 ```
 
 After mounting, **hard-refresh the browser** (Cmd/Ctrl+Shift+R): client-half changes hot-reload in DSH, no restart needed; only host-half updates (collector/storage/routes) require restarting DSH.
 
-Once mounted there are two ways in: the **Usage panel** row in the left rail under New Session, or **Plugins** → **Installed** → `dsh-usage-panel-plus` on its detail page (the card and the detail page take their title, description, and icon from this package's `locale/*.json` and `icon.svg`, following the interface language across Simplified Chinese, Traditional Chinese, and English). Both render the same panel. The standalone panel also carries a **back** control in its top-left corner, returning to whatever was selected before it — the Conversation, the Plugins page, or another plugin's panel.
+Once mounted there are two ways in: the **Usage panel** row in the left rail under New Session, or **Plugins** → **Installed** → `dsh-usage-panel-plus` on its detail page (the card and the detail page take their title, description, and icon from this package's `locale/*.json` and `icon.svg`, following the interface language across Simplified Chinese, Traditional Chinese, and English). Both render the same panel. The standalone main panel draws no top title/back row: it opens straight on the toolbar and content, keeping the 28px top inset.
 
 **Compatibility**: this version requires DeepSeek Harness `>= 0.2.3` (`engines.dsh` in `package.json`). The `/usage-panel-plus/api` route declares `auth: 'required'` when registered with the host WebServer: from DSH 0.2.3 the WebServer performs route admission first and only requests carrying a live authenticated Peer reach the handler. The plugin's own Host/Origin trust fence remains as a second, defence-in-depth layer. Users on older hosts (`>= 0.1.7-rc.1` and `< 0.2.3`) should stay on `0.2.1`. This version has been verified live on DSH `0.3.0-rc.4`; V3 / V4 session-log compatibility is covered by unit tests, and the dual-path backfill is retained.
 

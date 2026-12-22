@@ -309,10 +309,11 @@ describe('the toolbar holds its shape', () => {
     expect(css).toMatch(/@media \(max-width: 460px\)\s*\{[\s\S]{0,400}?\.group\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/u)
   })
 
-  it('lets the custom date inputs wrap rather than clip', () => {
-    // The two 150px inputs plus the separator exceed a narrow toolbar; wrapping
-    // inside their own container keeps the second one inside the panel.
-    expect(css).toMatch(/@media \(max-width: 720px\)[\s\S]*?\.customRange\s*\{[^}]*flex-wrap:\s*wrap/u)
+  it('keeps the custom calendar inside the phone viewport', () => {
+    // The picker is one calendar month wide, capped to the viewport gutter,
+    // and scrolls internally when the phone is very short.
+    expect(css).toMatch(/\.customPopover\s*\{[^}]*width:\s*min\(340px,\s*calc\(100vw - 72px\)\)/u)
+    expect(css).toMatch(/@media \(max-width: 460px\)[\s\S]*?\.customPopover\s*\{[^}]*right:\s*12px[^}]*max-height:\s*calc\(100vh - 260px\)/u)
   })
 })
 

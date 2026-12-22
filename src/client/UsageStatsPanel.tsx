@@ -14,21 +14,25 @@
  *
  * The panel follows the DSH client conventions: component styles are a CSS
  * Module (hashed class map imported as `css`), interactive atoms use the
- * ui-primitives Button/Input, and every visual value rides the --dsw-alias-*
+ * ui-primitives Button, and every visual value rides the --dsw-alias-*
  * semantic tokens. The functionality replicates the reasonix usage stats
  * feature; the implementation is DSH-native.
  */
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import clsx from 'clsx'
 import { Activity, CalendarDays, ChevronDown, ChevronRight, Coins, Cpu, Database, MessageSquare, MessagesSquare } from 'lucide-react'
-import { Button, Input, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { DailyTokenUsage, ModelTokenUsage, ProviderTokenUsage, UsageStatsRange, UsageStatsRequest } from '../wire.ts'
-import { fetchRange, fetchRangeCached, rebuildStats, UsageApiError } from './api.ts'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { DailyTokenUsage, ModelTokenUsage, ProviderTokenUsage, UsageClock, UsageStatsRange, UsageStatsRequest } from '../wire.ts'
+import { fetchMeta, fetchRange, fetchRangeCached, rebuildStats, UsageApiError } from './api.ts'
 import { CSV_BOM, CSV_MIME, buildCsv, csvFileName } from './csv.ts'
 import { ChartTip } from './ChartTip.tsx'
 import { Deferred } from './Deferred.tsx'
 import { Donut, useDonutSize, type DonutSegment } from './Donut.tsx'
+import { DateRangePicker } from './DateRangePicker.tsx'
+import { shiftDay, validRangeSeed } from './date-range.ts'
 import { formatTokens, formatCompact, formatPercent, cacheRate, cacheRateText, clockTime, compareChange, compareSessions, daysBetween, localDay, indexOfDay, bucketAxisLabel, bucketTitle, providerOf, modelNameOf, smoothPath, niceTicks, type CompareChange } from './format.ts'
+import { InfoTip } from './InfoTip.tsx'
+import { closeOtherTips, registerTipCloser, requestTipClose } from './tip-layer.ts'
 import type { UsageStatsKey } from './locales.ts'
 import type { UsageStatsTranslator } from './index.tsx'
 import { SessionUsage } from './SessionUsage.tsx'
@@ -116,6 +120,16 @@ function chartSlot(rank: number, hues: number): number {
   return (rank % hues) + 1
 }
 
+/** One aligned label/value line inside a chart hover tooltip. */
+function TipMetric({ label, value }: { label: string; value: string }): JSX.Element {
+  return (
+    <div className={css.tipMetric}>
+      <span className={css.tipMetricLabel}>{label}</span>
+      <span className={css.tipMetricValue}>{value}</span>
+    </div>
+  )
+}
+
 /** Shared empty key set: one stable identity for a collapsed expand state. */
 const NO_KEYS: ReadonlySet<string> = new Set()
 
@@ -131,10 +145,33 @@ type GroupedProvider = ProviderTokenUsage & {
   models: ModelTokenUsage[]
 }
 
+/** Fallback clock used until /meta answers (or when an older host lacks the
+ *  endpoint): the browser's own calendar/timezone, matching legacy behaviour. */
+function browserClock(): UsageClock {
+  let timeZone = ''
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  } catch {
+    timeZone = ''
+  }
+  return {
+    today: localDay(0),
+    timeZone,
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    now: Date.now(),
+  }
+}
+
 export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
   const [range, setRange] = useState<string>('30')
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
+  // The calendar dialog is its own transient state: opening it never changes
+  // the committed range or starts a request. Apply commits both dates at once.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const rangeDockRef = useRef<HTMLDivElement>(null)
+  const customTriggerRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
   // The rebuild action is destructive (it clears the store and replays the
   // logs), so it takes two presses: the first arms the button, the second
   // runs. Arming cancels itself on blur, on Escape, and on a short timer, so
@@ -150,17 +187,31 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   // Auto refresh: opt-in, remembered in localStorage, default off.
   const [autoRefresh, setAutoRefresh] = useState<boolean>(readAutoRefreshPref)
+  // Host-local calendar/tz facts. Persisted day keys are host-local, so the
+  // calendar limit, heatmap window and CSV/session timestamps follow /meta
+  // rather than the browser clock when the two timezones differ.
+  const [clock, setClock] = useState<UsageClock>(() => browserClock())
+  useEffect(() => {
+    let cancelled = false
+    void fetchMeta().then((next) => {
+      if (!cancelled) setClock(next)
+    }).catch(() => {
+      // Older host without /meta, or a transient failure: keep the browser
+      // clock fallback; /range presets are still resolved host-side.
+    })
+    return () => { cancelled = true }
+  }, [])
   const generationRef = useRef(0)
   // The panel bounds the chart tooltips: a tip must never leave the panel
   // even when the hovered cell sits near its edge.
   const panelRef = useRef<HTMLDivElement>(null)
 
-  // Heatmap window: the last HEAT_WEEKS*7 days, fixed regardless of `range`.
-  const heatWindow = useMemo(() => {
+  // Heatmap window: the last HEAT_WEEKS*7 days, fixed regardless of `range`
+  // but rolled forward when a later load happens on a new local day.
+  const [heatWindow, setHeatWindow] = useState(() => {
     const to = localDay(0)
-    const from = localDay(-(HEAT_WEEKS * 7 - 1))
-    return { from, to }
-  }, [])
+    return { from: shiftDay(to, -(HEAT_WEEKS * 7 - 1)) ?? to, to }
+  })
   const [heatDaily, setHeatDaily] = useState<DailyTokenUsage[]>([])
   const heatGenRef = useRef(0)
   // The calendar day the year window was last read on. The window itself is
@@ -170,16 +221,18 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
   const heatLoadedDayRef = useRef<string | null>(null)
 
   const loadHeat = useCallback(async (options?: { noCache?: boolean }) => {
-    const today = localDay(0)
+    const today = clock.today
     if (options?.noCache !== true && heatLoadedDayRef.current === today) return
     const generation = ++heatGenRef.current
+    const nextWindow = { from: shiftDay(today, -(HEAT_WEEKS * 7 - 1)) ?? today, to: today }
     try {
       // Deliberately NOT `fetchRangeCached`: the panel-level day cache above
       // already dedupes this read, while the shared TTL cache would let a
       // freshly mounted panel read a stale year window without ever asking the
       // host — the opposite of what a fixed-window chart wants.
-      const res = await fetchRange({ range: 'custom', from: heatWindow.from, to: heatWindow.to })
+      const res = await fetchRange({ range: 'custom', from: nextWindow.from, to: nextWindow.to })
       if (heatGenRef.current !== generation) return
+      setHeatWindow(nextWindow)
       setHeatDaily(res.daily)
       heatLoadedDayRef.current = today
     } catch (e) {
@@ -190,7 +243,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
       // failure; the next panel load retries the window.
       console.error('[dsh-usage-panel-plus] heatmap window request failed', e)
     }
-  }, [heatWindow.from, heatWindow.to])
+  }, [clock.today])
 
   const load = useCallback(async (options?: { noCache?: boolean }) => {
     if (range === 'custom' && (!customFrom || !customTo)) return
@@ -228,6 +281,90 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
     void load()
   }, [load])
 
+  const closeCustomPicker = useCallback((restoreFocus = false): void => {
+    setPickerOpen(false)
+    if (restoreFocus) customTriggerRef.current?.focus()
+  }, [])
+
+  const applyCustomPicker = useCallback((from: string, to: string): void => {
+    setCustomFrom(from)
+    setCustomTo(to)
+    setRange('custom')
+    setPickerOpen(false)
+    customTriggerRef.current?.focus()
+  }, [])
+
+  // A floating calendar behaves like a real dialog: a pointer outside the
+  // dock or Escape dismisses it and discards the draft; the preset buttons
+  // also close it in their click handlers. Escape/Cancel return focus to the
+  // Custom chip, while an outside click leaves focus wherever the user went.
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null
+      if (target !== null && rangeDockRef.current?.contains(target) === true) return
+      setPickerOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      closeCustomPicker(true)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [pickerOpen, closeCustomPicker])
+
+  // The calendar belongs under the Custom chip, not under the left edge of
+  // the eight-chip group. Measure in layout (before paint) and center on the
+  // trigger, clamping to the toolbar's content box: on a phone that puts the
+  // 318px dialog under the right-hand Custom cell without leaving the panel,
+  // while desktop centers it squarely beneath the clicked chip. Re-run on
+  // resize because the toolbar reflows and the containing block changes at
+  // the 460px breakpoint.
+  useLayoutEffect(() => {
+    if (!pickerOpen) return
+    const place = (): void => {
+      const trigger = customTriggerRef.current
+      const popover = popoverRef.current
+      if (trigger === null || popover === null) return
+      const triggerBox = trigger.getBoundingClientRect()
+      const popoverBox = popover.getBoundingClientRect()
+      if (triggerBox.width === 0 || popoverBox.width === 0) return
+      const toolbar = rangeDockRef.current?.parentElement ?? null
+      let boundLeft = 12
+      let boundRight = window.innerWidth - 12
+      if (toolbar !== null) {
+        const barBox = toolbar.getBoundingClientRect()
+        const barStyle = getComputedStyle(toolbar)
+        boundLeft = barBox.left + toolbar.clientLeft + Number.parseFloat(barStyle.paddingLeft)
+        boundRight = barBox.left + toolbar.clientLeft + toolbar.clientWidth - Number.parseFloat(barStyle.paddingRight)
+      }
+      const centered = triggerBox.left + triggerBox.width / 2 - popoverBox.width / 2
+      const maxLeft = Math.max(boundLeft, boundRight - popoverBox.width)
+      const viewportLeft = Math.min(Math.max(centered, boundLeft), maxLeft)
+      const anchor = popover.offsetParent
+      const originLeft = anchor instanceof HTMLElement ? anchor.getBoundingClientRect().left + anchor.clientLeft : 0
+      popover.style.right = 'auto'
+      popover.style.left = `${Math.round(viewportLeft - originLeft)}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(place)
+      if (customTriggerRef.current !== null) observer.observe(customTriggerRef.current)
+      if (popoverRef.current !== null) observer.observe(popoverRef.current)
+    }
+    return () => {
+      window.removeEventListener('resize', place)
+      observer?.disconnect()
+    }
+  }, [pickerOpen])
+
   // Auto refresh: a plain 60s tick that stays OFF while the page is hidden.
   // A background tab has nobody reading it, and a tick there would only burn
   // CPU and network for numbers the reader will re-request anyway; the first
@@ -255,7 +392,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
     try {
       // The BOM must be the first thing in the blob, not in buildCsv's text:
       // the builder stays a pure, byte-exact contract for tests and callers.
-      const blob = new Blob([CSV_BOM + buildCsv(stats)], { type: CSV_MIME })
+      const blob = new Blob([CSV_BOM + buildCsv(stats, { timeZone: clock.timeZone })], { type: CSV_MIME })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -272,7 +409,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
       console.error('[dsh-usage-panel-plus] csv export failed', e)
       setError(`${t('exportFailed')}: ${e instanceof Error ? e.message : String(e)}`)
     }
-  }, [stats, t])
+  }, [stats, t, clock.timeZone])
 
   // The armed rebuild (see the state note above): arm on the first press,
   // run on the second, and disarm from blur, Escape, the timer, or unmount.
@@ -394,10 +531,20 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
     ? `${t('rebuilding')}…`
     : rebuildArmed ? t('rebuildConfirm') : t('rebuild')
 
+  const presetSeed = stats === null ? null : validRangeSeed(stats.from, stats.to)
+  const customSeed = validRangeSeed(customFrom, customTo)
+  // Open on the committed custom pair, or on the resolved preset when it fits
+  // the picker's 366-day limit. `all` can exceed that: leave the draft empty
+  // instead of silently replacing the user's 2-year view with a valid-looking
+  // last-30-days draft they might Apply by accident.
+  const pickerSeed = range === 'custom' ? customSeed : presetSeed
+  const pickerInitialFrom = pickerSeed?.from ?? ''
+  const pickerInitialTo = pickerSeed?.to ?? ''
+
   return (
     <div className={css.panel} data-dsh-usage-panel-plus-glass="panel" aria-busy={loading} ref={panelRef}>
       <div className={css.toolbar}>
-        <div className={css.rangeDock}>
+        <div className={css.rangeDock} ref={rangeDockRef}>
           <div className={css.group} data-dsh-usage-panel-plus-glass="group" role="group" aria-label={t('range')}>
             {RANGE_PRESETS.map((r) => (
               <Button
@@ -406,93 +553,82 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
                 variant="ghost"
                 className={clsx(css.segItem, range === r && css.segActive)}
                 aria-pressed={range === r}
-                onClick={() => setRange(r)}
+                onClick={() => { setPickerOpen(false); setRange(r) }}
               >
                 {t(`rangePreset.${r}` as UsageStatsKey)}
               </Button>
             ))}
             <Button
+              ref={customTriggerRef}
               size="sm"
               variant="ghost"
-              className={clsx(css.segItem, range === 'custom' && css.segActive)}
+              className={clsx(css.segItem, range === 'custom' && css.segActive, pickerOpen && css.segOpen)}
               aria-pressed={range === 'custom'}
-              onClick={() => setRange('custom')}
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen}
+              onClick={() => setPickerOpen((open) => !open)}
             >
               {t('rangeCustom')}
             </Button>
           </div>
-          {/* The custom dates float over the content instead of joining the
-              toolbar's flex flow: selecting Custom must not wrap the right
-              actions or push the cards below down. */}
-          {range === 'custom' && (
-            <div className={css.customPopover} role="group" aria-label={t('rangeCustom')}>
-              <div className={css.customRange}>
-                <Input
-                  type="date"
-                  className={css.dateInput}
-                  value={customFrom}
-                  max={customTo || undefined}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  aria-label={t('from')}
-                />
-                <span className={css.customSep}>–</span>
-                <Input
-                  type="date"
-                  className={css.dateInput}
-                  value={customTo}
-                  min={customFrom || undefined}
-                  max={localDay(0)}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  aria-label={t('to')}
-                />
-              </div>
-              {(!customFrom || !customTo) && (
-                <div className={css.customHint}>{t('customIncomplete')}</div>
-              )}
-            </div>
+          {/* The calendar floats over the content instead of joining the
+              toolbar's flex flow, so it never wraps the actions or pushes the
+              cards below down. */}
+          {pickerOpen && (
+            <DateRangePicker
+              t={t}
+              initialFrom={pickerInitialFrom}
+              initialTo={pickerInitialTo}
+              today={clock.today}
+              onApply={applyCustomPicker}
+              onCancel={() => closeCustomPicker(true)}
+              rootRef={popoverRef}
+            />
           )}
         </div>
-        {/* The toolbar actions are one flex item, not four: the toolbar
-            wraps, and actions that wrapped apart would strand the rebuild
-            button on a line of its own. The container owns the trailing auto
-            margin, so the group rides the right edge together. */}
+        {/* The toolbar actions are one flex item, not four, painted as the
+            same track + chips as the range picker on the left. The container
+            owns the trailing auto margin, so the track rides the right edge
+            together and never strands a lone button. */}
         <div className={css.actions}>
-          <Button
-            size="sm"
-            variant="outline"
-            className={css.refresh}
-            onClick={() => { void load({ noCache: true }) }}
-            disabled={loading}
-          >
-            {t('refresh')}
-          </Button>
-          <Tooltip label={t('exportHint')} side="top" portal maxWidth={260}>
+          <InfoTip title={t('refresh')} subtitle={t('tipActionContext')} content={t('refreshHint')} panelRef={panelRef}>
             <Button
               size="sm"
-              variant="outline"
-              className={css.exportCsv}
+              variant="ghost"
+              className={css.actionItem}
+              onClick={() => { void load({ noCache: true }) }}
+              disabled={loading}
+            >
+              {t('refresh')}
+            </Button>
+          </InfoTip>
+          <InfoTip title={t('export')} subtitle={t('tipActionContext')} content={t('exportHint')} panelRef={panelRef}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={css.actionItem}
               disabled={stats === null}
               onClick={exportCsv}
             >
               {t('export')}
             </Button>
-          </Tooltip>
-          <Tooltip label={t('autoRefreshHint')} side="top" portal maxWidth={260}>
+          </InfoTip>
+          <InfoTip title={t('autoRefresh')} subtitle={t('tipActionContext')} content={t('autoRefreshHint')} panelRef={panelRef}>
             <Button
               size="sm"
-              variant="outline"
-              className={clsx(css.autoToggle, autoRefresh && css.autoToggleOn)}
+              variant="ghost"
+              className={clsx(css.actionItem, autoRefresh && css.autoToggleOn)}
               aria-pressed={autoRefresh}
               onClick={() => { toggleAutoRefresh(!autoRefresh) }}
             >
               {t('autoRefresh')}
             </Button>
-          </Tooltip>
-          <Tooltip label={t('rebuildHint')} side="top" portal maxWidth={260}>
+          </InfoTip>
+          <InfoTip title={t('rebuild')} subtitle={t('tipActionContext')} content={t('rebuildHint')} panelRef={panelRef}>
             <Button
               size="sm"
-              variant="outline"
-              className={clsx(css.rebuild, rebuildArmed && css.rebuildArmed)}
+              variant="ghost"
+              className={clsx(css.actionItem, rebuildArmed && css.rebuildArmed)}
               aria-pressed={rebuildArmed}
               disabled={rebuilding}
               onClick={() => { if (rebuildArmed) void runRebuild(); else armRebuild() }}
@@ -501,7 +637,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
             >
               {rebuildLabel}
             </Button>
-          </Tooltip>
+          </InfoTip>
         </div>
       </div>
 
@@ -535,7 +671,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
           refresh never blanks the whole data area. */}
       {stats && (
         <>
-          <StatCards stats={stats} t={t} />
+          <StatCards stats={stats} t={t} panelRef={panelRef} />
           <Heatmap daily={heatDaily} from={heatWindow.from} to={heatWindow.to} t={t} panelRef={panelRef} />
           {/* Everything below the first screenful mounts only once the reader
               is about to reach it (see Deferred.tsx): the trend SVG, the
@@ -562,6 +698,7 @@ export function UsageStatsPanel({ t }: { t: Translator }): JSX.Element {
               tokens={stats.tokens}
               unknownRequests={stats.unknownRequests ?? 0}
               t={t}
+              timeZone={clock.timeZone}
               colorForModel={colorForModel}
             />
           </Deferred>
@@ -676,13 +813,13 @@ function StatsLineOptions({ t }: { t: Translator }) {
   )
 }
 
-function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
+function StatCards({ stats, t, panelRef }: { stats: UsageStatsRange; t: Translator; panelRef: RefObject<HTMLDivElement | null> }) {
   // The preceding window of the same length, or null on a host/fixture without
   // the comparison (an older wire). Every card's delta is derived from it and
   // simply does not render when there is nothing to compare against.
   const previous = stats.previous ?? null
   const sessionCount = sessionCountOf(stats)
-  const cards: Array<{ icon: typeof Coins; label: string; value: string; sm?: boolean; wrap?: boolean; hint?: string; modelRef?: boolean; sub?: string; delta?: CompareChange | null }> = [
+  const cards: Array<{ icon: typeof Coins; label: string; value: string; sm?: boolean; wrap?: boolean; hint: string; modelRef?: boolean; sub?: string; delta?: CompareChange | null }> = [
     // The headline is provider-inclusive (uncached input + output + cached
     // tokens) — the number a provider dashboard reports for the same calls.
     // The headline is the compact K/M/B form (the number a provider dashboard
@@ -704,7 +841,7 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
       // session coverage is missing instead of claiming "all new".
       delta: compareSessions(sessionCount, previous),
     },
-    { icon: MessagesSquare, label: t('requests'), value: String(stats.requests), delta: compareChange(stats.requests, previous?.requests ?? null) },
+    { icon: MessagesSquare, label: t('requests'), value: String(stats.requests), hint: t('requestsHint'), delta: compareChange(stats.requests, previous?.requests ?? null) },
     {
       icon: Activity,
       label: t('cacheRate'),
@@ -721,7 +858,7 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
         previous === null ? null : cacheRate(previous.cacheHit, previous.cacheMiss),
       ),
     },
-    { icon: CalendarDays, label: t('activeDays'), value: String(stats.activeDays), delta: compareChange(stats.activeDays, previous?.activeDays ?? null) },
+    { icon: CalendarDays, label: t('activeDays'), value: String(stats.activeDays), hint: t('activeDaysHint'), delta: compareChange(stats.activeDays, previous?.activeDays ?? null) },
     // The two long-valued cards bookend the row: total tokens leads it and the
     // top model closes it, each on a wider track than the four short numerics
     // between them. The model sits last because it carries the longest text —
@@ -735,13 +872,15 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
       {cards.map((c) => {
         const hasDelta = c.delta !== undefined && c.delta !== null
         return (
-          <div className={css.card} data-dsh-usage-panel-plus-glass="card" key={c.label} title={c.hint}>
-            <div className={css.cardHead}>
-              <span className={css.cardIconChip} aria-hidden="true">
-                <c.icon className={css.cardIcon} size={14} strokeWidth={2} />
-              </span>
-              <span className={css.cardLabel}>{c.label}</span>
-            </div>
+          <div className={css.card} data-dsh-usage-panel-plus-glass="card" key={c.label}>
+            <InfoTip title={c.label} subtitle={t('tipMetricContext')} content={c.hint} panelRef={panelRef}>
+              <div className={css.cardHead} tabIndex={0}>
+                <span className={css.cardIconChip} aria-hidden="true">
+                  <c.icon className={css.cardIcon} size={14} strokeWidth={2} />
+                </span>
+                <span className={css.cardLabel}>{c.label}</span>
+              </div>
+            </InfoTip>
             {c.modelRef ? (
               // The model card mirrors the per-model list rows: model name on
               // line one, provider on line two in the muted small style — not
@@ -767,7 +906,7 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
             {(c.sub !== undefined || hasDelta) && (
               <div className={css.cardFoot}>
                 <span className={css.cardSub}>{c.sub ?? ''}</span>
-                {hasDelta && <CompareDelta change={c.delta as CompareChange} t={t} />}
+                {hasDelta && <CompareDelta change={c.delta as CompareChange} t={t} panelRef={panelRef} />}
               </div>
             )}
           </div>
@@ -786,16 +925,18 @@ function StatCards({ stats, t }: { stats: UsageStatsRange; t: Translator }) {
  *  that states no number: every card whose prior window was empty wore the same
  *  word, so the row of deltas stopped being a column of comparable figures and
  *  became a mix of percentages and prose. The absence of a badge already says
- *  "nothing to compare against", and the hover title still explains it. */
-function CompareDelta({ change, t }: { change: CompareChange; t: Translator }) {
+ *  "nothing to compare against", and the hover tooltip still explains it. */
+function CompareDelta({ change, t, panelRef }: { change: CompareChange; t: Translator; panelRef: RefObject<HTMLDivElement | null> }) {
   if (change.direction === 'new') return null
   const glyph = change.direction === 'up' ? '↑' : change.direction === 'down' ? '↓' : '→'
   return (
-    <div className={css.cardDelta} data-kind={change.direction} title={t('comparePrev')}>
-      <span aria-hidden="true">{glyph}</span>
-      {' '}
-      {formatPercent(change.percent)}
-    </div>
+    <InfoTip title={t('compareTipTitle')} content={t('comparePrev')} panelRef={panelRef}>
+      <div className={css.cardDelta} data-kind={change.direction} tabIndex={0}>
+        <span aria-hidden="true">{glyph}</span>
+        {' '}
+        {formatPercent(change.percent)}
+      </div>
+    </InfoTip>
   )
 }
 
@@ -905,6 +1046,8 @@ function Heatmap({ daily, from, to, t, panelRef }: { daily: DailyTokenUsage[]; f
     return map
   }, [daily])
   const [tip, setTip] = useState<{ day: string; tokens: number; requests: number; cacheHit: number; cacheMiss: number; anchor: Element } | null>(null)
+  const closeTip = useCallback(() => { setTip(null) }, [])
+  useEffect(() => registerTipCloser(closeTip), [closeTip])
   const wrapRef = useRef<HTMLDivElement>(null)
   const [geom, setGeom] = useState<HeatGeometry>(() => heatGeometry(HEAT_BASE * HEAT_WEEKS, 0))
 
@@ -972,19 +1115,22 @@ function Heatmap({ daily, from, to, t, panelRef }: { daily: DailyTokenUsage[]; f
                 onMouseEnter={(e) => {
                   // The tip anchors to the hovered cell's viewport rect, so it
                   // can escape the wrap's overflow clipping and follow scroll.
+                  closeOtherTips(closeTip)
                   setTip({ day, tokens, requests: rec?.requests ?? 0, cacheHit: rec?.cacheHit ?? 0, cacheMiss: rec?.cacheMiss ?? 0, anchor: e.currentTarget })
                 }}
-                onMouseLeave={() => setTip(null)}
+                onMouseLeave={() => requestTipClose(closeTip)}
               />
             )
           })}
         </svg>
         {tip && (
-          <ChartTip anchor={tip.anchor} panelRef={panelRef}>
+          <ChartTip anchor={tip.anchor} panelRef={panelRef} onRequestClose={closeTip}>
             <div className={css.tipTitle}>{tip.day}</div>
-            <div>{t('tokens')}: {formatTokens(tip.tokens)}</div>
-            <div>{t('requests')}: {tip.requests}</div>
-            <div>{t('cacheHitRate')}: {cacheRateText(tip.cacheHit, tip.cacheMiss)}</div>
+            <div className={css.tipMetrics}>
+              <TipMetric label={t('tipTokens')} value={formatTokens(tip.tokens)} />
+              <TipMetric label={t('tipRequests')} value={String(tip.requests)} />
+              <TipMetric label={t('tipCacheRate')} value={cacheRateText(tip.cacheHit, tip.cacheMiss)} />
+            </div>
           </ChartTip>
         )}
       </div>
@@ -997,6 +1143,8 @@ function Heatmap({ daily, from, to, t, panelRef }: { daily: DailyTokenUsage[]; f
 function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: { models: GroupedModel[]; daily: GroupedDaily[]; granularity: 'day' | 'hour'; t: Translator; colorForModel: (m: string) => string; panelRef: RefObject<HTMLDivElement | null> }) {
   const [tip, setTip] = useState<{ day: string; total: number; byModel: Record<string, number>; otherByModel?: Record<string, number>; cacheHit: number; cacheMiss: number; anchor: Element } | null>(null)
   const [hover, setHover] = useState<string | null>(null)
+  const closeTip = useCallback(() => { setTip(null); setHover(null) }, [])
+  useEffect(() => registerTipCloser(closeTip), [closeTip])
   const wrapRef = useRef<HTMLDivElement>(null)
 
   const W = 720
@@ -1079,7 +1227,7 @@ function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: 
         {trendCapped && <span className={css.trendNote}>{t('trendLimited').replace('{n}', String(view.trimN))}</span>}
       </div>
       <div className={css.chartWrap} ref={wrapRef}>
-        <svg className={css.chart} width="100%" height={H} viewBox={`0 0 ${plotWUsed} ${H}`} onMouseLeave={() => { setTip(null); setHover(null) }}>
+        <svg className={css.chart} width="100%" height={H} viewBox={`0 0 ${plotWUsed} ${H}`} onMouseLeave={() => requestTipClose(closeTip)}>
           {ticks.map((tk) => {
             const y = padT + plotH - (tk / maxTotal) * plotH
             return (
@@ -1133,9 +1281,10 @@ function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: 
                   onMouseEnter={(e) => {
                     // The tip anchors to the hovered day column's viewport
                     // rect, so it can escape wrap clipping and follow scroll.
+                    closeOtherTips(closeTip)
                     setTip({ day: d.day, total: d.total, byModel: d.byModel, otherByModel: d.otherByModel, cacheHit: d.cacheHit, cacheMiss: d.cacheMiss, anchor: e.currentTarget })
                   }}
-                  onMouseLeave={() => setTip(null)}
+                  onMouseLeave={() => requestTipClose(closeTip)}
                 />
                 {(i % labelEvery === 0 || i === n - 1) && (
                   <text className={css.axis} x={padL + barHalf + i * step} y={H - 8} textAnchor="middle">{bucketAxisLabel(d.day, granularity)}</text>
@@ -1157,16 +1306,29 @@ function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: 
           })}
         </svg>
         {tip && (
-          <ChartTip anchor={tip.anchor} panelRef={panelRef}>
+          <ChartTip anchor={tip.anchor} panelRef={panelRef} onRequestClose={closeTip}>
             <div className={css.tipTitle}>{bucketTitle(tip.day, granularity)}</div>
-            <div>{t('total')}: {formatTokens(tip.total)}</div>
-            {legendModels.filter((m) => tip.byModel[m] !== undefined).map((m) => (
-              <div key={m} className={css.tipRow}><i className={css.legendSwatch} style={{ background: colorForModel(m) }} />{m}: {formatTokens(tip.byModel[m]!)}</div>
-            ))}
-            {tip.otherByModel && Object.entries(tip.otherByModel).sort((a, b) => b[1] - a[1]).map(([m, v]) => (
-              <div key={m} className={clsx(css.tipRow, css.tipRowOther)}><i className={css.legendSwatch} style={{ background: OTHER_COLOR }} />{m}: {formatTokens(v)}</div>
-            ))}
-            <div>{t('cacheHitRate')}: {cacheRateText(tip.cacheHit, tip.cacheMiss)}</div>
+            <div className={css.tipMetrics}>
+              <TipMetric label={t('tipTotalTokens')} value={formatTokens(tip.total)} />
+              <TipMetric label={t('tipCacheRate')} value={cacheRateText(tip.cacheHit, tip.cacheMiss)} />
+            </div>
+            <div className={css.tipBreakdown}>
+              <div className={css.tipSectionLabel}>{t('tipModelsHeading')}</div>
+              {legendModels.filter((m) => tip.byModel[m] !== undefined).map((m) => (
+                <div key={m} className={css.tipRow}>
+                  <i className={css.legendSwatch} style={{ background: colorForModel(m) }} />
+                  <span className={css.tipRowName}>{m}</span>
+                  <span className={css.tipRowValue}>{formatTokens(tip.byModel[m]!)}</span>
+                </div>
+              ))}
+              {tip.otherByModel && Object.entries(tip.otherByModel).sort((a, b) => b[1] - a[1]).map(([m, v]) => (
+                <div key={m} className={clsx(css.tipRow, css.tipRowOther)}>
+                  <i className={css.legendSwatch} style={{ background: OTHER_COLOR }} />
+                  <span className={css.tipRowName}>{m}</span>
+                  <span className={css.tipRowValue}>{formatTokens(v)}</span>
+                </div>
+              ))}
+            </div>
           </ChartTip>
         )}
         <div className={css.legend}>
@@ -1189,8 +1351,10 @@ function DailyTrend({ models, daily, granularity, t, colorForModel, panelRef }: 
 // ── Section 6: per-model ring + list ────────────────────────────────────
 
 function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedModel[]; t: Translator; colorForModel: (m: string) => string; panelRef: RefObject<HTMLDivElement | null> }) {
-  const [tip, setTip] = useState<{ model: string; tokens: number; percent: number; anchor: Element } | null>(null)
+  const [tip, setTip] = useState<{ model: string; tokens: number; percent: number; cacheHit?: number; cacheMiss?: number; anchor: Element } | null>(null)
   const [hover, setHover] = useState<string | null>(null)
+  const closeTip = useCallback(() => { setTip(null) }, [])
+  useEffect(() => registerTipCloser(closeTip), [closeTip])
   // The ring's diameter follows the row's width, so the list keeps its own
   // share of the space and the scroller never stretches the chart.
   const rowRef = useRef<HTMLDivElement>(null)
@@ -1214,8 +1378,13 @@ function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedMod
   const highlight = (key: string | null, anchor?: Element): void => {
     setHover(key)
     const m = key === null ? undefined : models.find((x) => x.model === key)
+    if (m !== undefined && anchor !== undefined) closeOtherTips(closeTip)
+    if (key === null) {
+      requestTipClose(closeTip)
+      return
+    }
     setTip(m !== undefined && anchor !== undefined
-      ? { model: m.model, tokens: m.tokens, percent: m.percent, anchor }
+      ? { model: m.model, tokens: m.tokens, percent: m.percent, cacheHit: m.cacheHit, cacheMiss: m.cacheMiss, anchor }
       : null)
   }
 
@@ -1243,10 +1412,17 @@ function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedMod
             onHover={highlight}
           />
           {tip && (
-            <ChartTip anchor={tip.anchor} panelRef={panelRef}>
-              <div className={css.tipTitle}>{tip.model}</div>
-              <div>{t('total')}: {formatTokens(tip.tokens)}</div>
-              <div>{t('percent')}: {formatPercent(tip.percent)}</div>
+            <ChartTip anchor={tip.anchor} panelRef={panelRef} onRequestClose={closeTip}>
+              <div className={css.tipTitle}>{modelNameOf(tip.model)}</div>
+              <div className={css.tipSub}>{providerOf(tip.model)} · {t('tipModelContext')}</div>
+              <div className={css.tipMetrics}>
+                <TipMetric label={t('tipTokens')} value={formatTokens(tip.tokens)} />
+                <TipMetric label={t('tipShare')} value={formatPercent(tip.percent)} />
+                <TipMetric
+                  label={t('tipCacheRate')}
+                  value={tip.cacheHit === undefined || tip.cacheMiss === undefined ? t('hitRateNone') : cacheRateText(tip.cacheHit, tip.cacheMiss)}
+                />
+              </div>
             </ChartTip>
           )}
         </div>
@@ -1266,6 +1442,14 @@ function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedMod
             const rate = m.cacheHit === undefined || m.cacheMiss === undefined
               ? null
               : cacheRateText(m.cacheHit, m.cacheMiss)
+            let rateHint = t('hitRateUnavailable')
+            if (m.cacheHit !== undefined && m.cacheMiss !== undefined && m.cacheHit + m.cacheMiss > 0) {
+              rateHint = t('modelHitRateHint', {
+                rate: cacheRateText(m.cacheHit, m.cacheMiss),
+                hit: formatTokens(m.cacheHit),
+                miss: formatTokens(m.cacheMiss),
+              })
+            }
             return (
               <li
                 key={m.model}
@@ -1290,7 +1474,7 @@ function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedMod
                     {rate !== null && <span className={css.modelDot} aria-hidden="true">·</span>}
                     <span
                       className={css.modelHitRate}
-                      title={`${t('hitRateLabel')}: ${t('cacheRateHint')}`}
+                      title={rateHint}
                       aria-label={rate === null ? t('hitRateLabel') : `${t('hitRateLabel')} ${rate}`}
                     >
                       <Database size={9} aria-hidden="true" />
@@ -1327,6 +1511,8 @@ function ModelUsage({ models, t, colorForModel, panelRef }: { models: GroupedMod
 function ProviderUsage({ providers, t, colorForProvider, panelRef }: { providers: GroupedProvider[]; t: Translator; colorForProvider: (p: string) => string; panelRef: RefObject<HTMLDivElement | null> }) {
   const [tip, setTip] = useState<{ provider: string; tokens: number; percent: number; anchor: Element; models: ModelTokenUsage[] } | null>(null)
   const [hover, setHover] = useState<string | null>(null)
+  const closeTip = useCallback(() => { setTip(null) }, [])
+  useEffect(() => registerTipCloser(closeTip), [closeTip])
   // Two independent expand sets: `openRanked` holds ranked providers — and the
   // Other bucket — opening their own detail list, `openFolded` holds providers
   // One expand set now that there is no Other bucket to nest a second level
@@ -1352,6 +1538,11 @@ function ProviderUsage({ providers, t, colorForProvider, panelRef }: { providers
   const highlight = (key: string | null, anchor?: Element): void => {
     setHover(key)
     const p = key === null ? undefined : providers.find((x) => x.provider === key)
+    if (p !== undefined && anchor !== undefined) closeOtherTips(closeTip)
+    if (key === null) {
+      requestTipClose(closeTip)
+      return
+    }
     setTip(p !== undefined && anchor !== undefined
       ? { provider: p.provider, tokens: p.tokens, percent: p.percent, anchor, models: p.models }
       : null)
@@ -1377,16 +1568,21 @@ function ProviderUsage({ providers, t, colorForProvider, panelRef }: { providers
             onHover={highlight}
           />
           {tip && (
-            <ChartTip anchor={tip.anchor} panelRef={panelRef}>
+            <ChartTip anchor={tip.anchor} panelRef={panelRef} onRequestClose={closeTip}>
               <div className={css.tipTitle}>{tip.provider}</div>
-              <div>{t('total')}: {formatTokens(tip.tokens)}</div>
-              <div>{t('percent')}: {formatPercent(tip.percent)}</div>
+              <div className={css.tipSub}>{t('tipProviderContext')}</div>
+              <div className={css.tipMetrics}>
+                <TipMetric label={t('tipTokens')} value={formatTokens(tip.tokens)} />
+                <TipMetric label={t('tipShare')} value={formatPercent(tip.percent)} />
+              </div>
               {tip.models.length > 0 && (
                 <div className={css.tipBreakdown}>
+                  <div className={css.tipSectionLabel}>{t('providerModels', { n: tip.models.length })}</div>
                   {tip.models.map((m) => (
-                    <div key={m.model} className={clsx(css.tipRow, css.tipRowOther)}>
+                    <div key={m.model} className={css.tipRow}>
                       <i className={css.legendSwatch} style={{ background: colorForProvider(tip.provider) }} />
-                      {modelNameOf(m.model)}: {formatTokens(m.tokens)}
+                      <span className={css.tipRowName}>{modelNameOf(m.model)}</span>
+                      <span className={css.tipRowValue}>{formatTokens(m.tokens)}</span>
                     </div>
                   ))}
                 </div>

@@ -13,13 +13,9 @@
    own `.page` so both entries render identically. Without the cap the charts
    would stretch to whatever the centre column happens to be.
 
-   One deliberate difference from that page: its 28px top inset is NOT part of
-   this container. A main panel starts at the window's top-left corner, so an
-   inset painted by this scrolling container is a strip above the content that
-   no window-drag region covers; `.backRow` below owns the inset instead, which
-   is the shape the shipped page plugins use for the same reason
-   (`ui-plugin-manager`'s `.pageHead`/`.detailTop` and `ui-schedule`'s page
-   head). The rendered position is unchanged. */
+   The 28px top inset is NOT part of this scrolling container: it lives on
+   the empty `.topInset` row below, so the strip above the content keeps
+   owning the window-drag region instead of leaving an uncovered band. */
 .page {
   display: flex;
   flex-direction: column;
@@ -36,165 +32,17 @@
   max-width: 960px;
 }
 
-/* The standalone panel's header. Only the main panel renders this seat — the
-   Plugins page entry already sits inside the page's own chrome, which draws
-   its own crumb back to the bundle list.
-
-   `.backRow` still owns the panel's 28px top inset, on its own box at the
-   window's top edge: Electron app-regions are geometry, not stacking, so the
-   strip above the header card must stay on the drag row rather than on the
-   scrolling `.page` container. Inside it, `.topBar` is the DSH-native header
-   surface: back crumb, brand tile, title + one-line scope note, and a quiet
-   "local data only" pill. */
-.backRow {
-  display: flex;
-  box-sizing: border-box;
-  padding-top: 28px;
-  margin-bottom: 16px;
-  min-width: 0;
-}
-
-.topBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex: 1 1 auto;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 14px 16px;
-  /* Same card recipe as `.toolbar`, `.section` and `.card`: one hairline, the
-     frame radius and the shared card fill. Identity comes from the brand tile,
-     not from a heavier border or shadow. */
-  border: var(--usage-hairline);
-  border-radius: var(--usage-radius-frame);
-  background: var(--usage-fill-frame);
-}
-
-.topBarLead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
-.topBarDivider {
-  width: 1px;
-  height: 26px;
-  flex: 0 0 auto;
-  background: var(--dsw-alias-border-l2);
-}
-
-.brandTile {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  width: 36px;
-  height: 36px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);
-  border-radius: var(--usage-radius-inner);
-  background: var(--dsw-alias-state-business-tertiary);
-  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
-}
-
-.titleBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-/* The standalone panel's own heading. The Plugins page renders the panel
-   inside its page chrome (title + crumb), so only the standalone entry carries
-   this line. */
-.pageTitle {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  color: var(--dsw-alias-label-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.pageSubtitle {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--usage-ink-label);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-/* Scope disclosure: this panel measures only this host's DSH traffic. */
-.scopePill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 4px 10px;
-  border: var(--usage-hairline);
-  border-radius: 11px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--usage-ink-label);
-  font-size: var(--usage-font-meta);
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.scopeDot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--dsw-alias-state-business-primary);
-}
-
-@media (max-width: 640px) {
-  .scopePill {
-    display: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .topBar {
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .topBarLead {
-    gap: 10px;
-  }
-
-  .topBarDivider {
-    display: none;
-  }
-
-  .brandTile {
-    width: 32px;
-    height: 32px;
-  }
+/* The standalone panel's top spacing. Only the main panel renders this empty
+   row — the Plugins page entry already sits inside the page's own chrome.
+   Keeping the inset on a real row at the window's top edge lets that row own
+   the window-drag region; Electron app-regions are geometry, not stacking. */
+.topInset {
+  flex: none;
+  height: 28px;
 }
 
 /* The shared --usage-* scale lives on BOTH the standalone `.page` wrapper
-   (so its header card and subtitle can use the same tokens) and `.panel`
-   (the Plugins-page mount, which has no `.page` wrapper). */
+   and `.panel` (the Plugins-page mount, which has no `.page` wrapper). */
 .page,
 .panel {
   /* ── one type + geometry scale for the whole panel ──────────────────────
@@ -320,6 +168,15 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-tertiary), var(--dsw-alias-state-business-primary) 6%);
 }
 
+/* While the custom calendar is open over another committed preset, the
+   Custom chip shows only the quiet hover wash: it owns the open disclosure,
+   not the data range, so the active preset stays the single loud chip. */
+.group .segOpen:not(.segActive),
+.group .segOpen:not(.segActive):hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 /* Eight range chips cannot fit on one phone-width line without shrinking
    below their text width (which broke "30 天" / "自定义" into stacked
    characters). Below this width the same single control becomes a 4 × 2 grid:
@@ -341,19 +198,28 @@
   min-width: 0;
 }
 
-/* Custom dates float below the picker: an overlay never changes the toolbar's
-   height, so the right-side actions and the cards below keep their places. */
+/* The custom-range calendar floats below the picker: an overlay never changes
+   the toolbar's height, so the right-side actions and the cards below keep
+   their places. One 340px month fits both the desktop column and a 390px
+   viewport (where the 72px gutter keeps it off the screen edges). */
 .customPopover {
   position: absolute;
   top: calc(100% + 10px);
-  left: 0;
+  /* Fallback anchor: the right edge of the group is the Custom chip's right
+     edge. The panel's layout effect overrides `left` to centre it under that
+     chip (clamped to the toolbar content box); `right` stays here for the
+     pre-measure paint and no-layout test environments. */
+  left: auto;
+  right: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   box-sizing: border-box;
-  width: max-content;
+  width: min(340px, calc(100vw - 72px));
   max-width: calc(100vw - 72px);
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
   padding: 12px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--usage-radius-frame);
@@ -370,73 +236,298 @@
   }
 
   .customPopover {
-    left: 12px;
+    left: auto;
+    right: 12px;
+    max-height: calc(100vh - 260px);
   }
 }
 
-.customRange {
+.calendarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.calendarTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--usage-font-body);
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendarNav {
   display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--usage-radius-inner);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition: background-color 120ms var(--ds-ease-in-out), color 120ms var(--ds-ease-in-out);
+}
+
+.calendarNav:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.calendarNav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.calendarNav:focus-visible,
+.calendarDay:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.calendarWeekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.calendarWeekdays span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  color: var(--usage-ink-meta);
+  font-size: var(--usage-font-meta);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.calendarGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 32px;
+  gap: 2px;
+}
+
+.calendarBlank {
+  display: block;
+}
+
+.calendarDay {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--usage-radius-inner);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms var(--ds-ease-in-out), color 120ms var(--ds-ease-in-out);
+}
+
+.calendarDay:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.calendarDayInRange {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-tertiary) 50%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+}
+
+.calendarDayInRange:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-tertiary) 78%, transparent);
+}
+
+/* Endpoints use the same soft-accent active chip as the toolbar (tertiary
+   wash, accent ink, lv1 shadow) and keep that tint under the pointer; only
+   interior days sit on the lighter wash. */
+.calendarDaySelected,
+.calendarDaySelected:hover:not(:disabled) {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+  box-shadow: var(--usage-shadow-card);
+  font-weight: 600;
+}
+
+.calendarDayToday:not(.calendarDaySelected) {
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent);
+}
+
+.calendarDayFuture {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+  opacity: 0.38;
+}
+
+.calendarFooter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: var(--usage-hairline);
+}
+
+.pickerSummary {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-height: 20px;
+  color: var(--usage-ink-label);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
 }
 
-.dateInput {
-  width: 150px;
+.pickerDate {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pickerArrow {
   flex: 0 0 auto;
+  color: var(--usage-ink-meta);
 }
 
-/* Under the widths where the picker no longer fits beside the actions, the date
-   inputs wrap WITHIN their own container instead of being clipped by the
-   toolbar: `nowrap` here would push the second input out of the panel. */
-@media (max-width: 720px) {
-  .customRange {
-    flex-wrap: wrap;
-  }
-
-  .dateInput {
-    width: 138px;
-  }
+.pickerHint {
+  color: var(--usage-ink-label);
 }
 
-.customSep {
-  color: var(--dsw-alias-label-tertiary);
+.pickerDayCount {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--usage-radius-inner);
+  background: var(--usage-fill-inset);
+  color: var(--usage-ink-label);
+  font-size: var(--usage-font-meta);
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
-/* The trailing action pair. It is ONE flex item of the wrapping toolbar: were
-   the two buttons siblings of the toolbar instead, a narrow container could
-   wrap them apart and strand the rebuild button on a line of its own. The
-   container — not the refresh button — carries the trailing auto margin, so
-   the pair always rides the right edge together, and `nowrap` keeps it whole. */
+.pickerError {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: var(--usage-font-meta);
+  line-height: 1.4;
+}
+
+.pickerActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pickerActions > button {
+  min-width: 64px;
+}
+
+/* The trailing actions are ONE flex item of the wrapping toolbar, styled as
+   the same track + chips as the range picker on the left. The container owns
+   the trailing auto margin, so the track rides the right edge together and
+   never strands a lone button on another line. */
 .actions {
   display: inline-flex;
   flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--usage-radius-frame);
+  background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 55%, transparent);
+  min-width: 0;
   margin-left: auto;
 }
 
-/* Both actions share one width, so the pair never changes shape as a label
-   swaps between idle, confirm, and in-flight. 92px is measured rather than
-   guessed: at the sm button's 12px / `0 10px` geometry the widest label across
-   the three languages is English `Rebuilding…` at 91.4px (zh / zh-TW
-   `确认重建？` needs 80.0px), so 92px holds every state in all three without a
-   button ever growing. */
-.refresh,
-.rebuild {
+/* One shared chip geometry for all four actions: the sm button's 28px height
+   and 12px type, the inner radius, a one-line label, and one width floor so a
+   state or language change never resizes the track. 92px is measured: at the
+   sm button's `0 10px` geometry English `Rebuilding…` is 91.4px (zh / zh-TW
+   `确认重建？` needs 80.0px), so every state fits without growing. */
+.actions .actionItem {
   flex: 0 0 auto;
   min-width: 92px;
+  border-radius: var(--usage-radius-inner);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
 }
 
-/* Armed rebuild: red ink on a light red wash, the recipe the host's own
-   destructive card action uses (`ui-plugin-manager`'s `.danger`), including
-   the rebound hover so the outline variant washes red instead of gray. */
+/* The Button primitive paints its own background on a later-injected sheet,
+   so the hover and active rules carry an extra `.actions` qualifier to win
+   the cascade without !important — the same recipe the range chips use. */
+.actions .actionItem:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* Auto refresh on: the selected range chip's exact soft accent pair — the
+   tertiary business wash, accent ink, raised shadow and medium weight — and
+   the same 6% deeper tint while hovered. It is a mode, so it should read
+   exactly like the chosen range on the left, not like a separate control. */
+.actions .autoToggleOn,
+.actions .autoToggleOn:hover:not(:disabled) {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+  box-shadow: var(--usage-shadow-card);
+  font-weight: 500;
+}
+
+.actions .autoToggleOn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-tertiary), var(--dsw-alias-state-business-primary) 6%);
+}
+
+/* Armed rebuild stays the destructive red state, but wears the same raised
+   chip shape and weight as every other active chip. Hovering deepens only the
+   red wash, so the chip never falls back to the neutral ghost hover. */
 .actions .rebuildArmed,
 .actions .rebuildArmed:hover:not(:disabled) {
   color: var(--dsw-alias-state-error-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
-  --dsw-alias-interactive-bg-hover: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
+  box-shadow: var(--usage-shadow-card);
+  font-weight: 500;
+}
+
+.actions .rebuildArmed:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
+}
+
+/* At phone widths the four actions mirror the range picker's wrapped grid:
+   2 × 2 inside the same track, so every chip fills its cell evenly and no
+   orphan button is stranded on a line of its own. */
+@media (max-width: 460px) {
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
 }
 
 /* ── states ────────────────────────────────────────────────────────────── */
@@ -532,13 +623,6 @@
 /* The "pick both dates" note is its own line under the toolbar. Inside the
    toolbar it grew the whole row and left the action buttons vertically
    stranded against the taller date group. */
-.customHint {
-  margin: 0;
-  color: var(--usage-ink-meta);
-  font-size: var(--usage-font-meta);
-  line-height: 1.4;
-}
-
 /* ── numeric cards ─────────────────────────────────────────────────────── */
 
 /* The two long-valued cards bookend the row — total tokens leads it, the top
@@ -591,6 +675,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  cursor: help;
+}
+
+.cardHead:focus-visible,
+.cardDelta:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+  border-radius: var(--usage-radius-inner);
 }
 
 .cardIcon {
@@ -1200,13 +1292,25 @@
    the air around them, not the contrast. */
 .tip {
   position: fixed;
+  /* ChartTip portals to document.body, outside `.page`/`.panel`, so the
+     `--usage-*` scale is not inherited here. Re-pin the few local tokens the
+     tooltip reads so its radius, weights and ink keep the panel recipe. */
+  --usage-radius-inner: var(--dsw-radius-sm);
+  --usage-font-meta: 11px;
+  --usage-ink-value: var(--dsw-alias-label-primary);
+  --usage-ink-label: var(--dsw-alias-label-secondary);
+  --usage-ink-meta: var(--dsw-alias-label-tertiary);
+  --usage-radius-swatch: 3px;
   /* The tip is portaled to document.body, so it competes with the settings
      modal itself (z-index 1000) for the top layer: 100 would sit under the
      modal and the tip would be invisible. 1100 matches the official
      toast/portaled-menu layer, which is exactly the "over a modal" tier. */
   z-index: 1100;
   pointer-events: none;
-  padding: 5px 8px;
+  box-sizing: border-box;
+  min-width: 168px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 9px 11px;
   border-radius: var(--usage-radius-inner);
   background: var(--dsw-alias-bg-overlay);
   border: 1px solid var(--dsw-alias-border-l2);
@@ -1215,20 +1319,79 @@
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 10px var(--dsw-alias-bg-mask-2);
+}
+
+/* Only an overflowing tip accepts pointer/scroll input; ordinary hover tips
+   stay pointer-transparent so they never steal events from the chart. */
+.tipScroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+/* A tooltip reads top-down: a bold entity title, an optional muted context
+   line, then aligned label/value metrics. Breakdown rows add a swatch, a
+   wrapping name, and a right-aligned exact figure. */
+.tipTitle {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.tipSub {
+  margin-top: 1px;
+  color: var(--usage-ink-meta);
+  font-size: var(--usage-font-meta);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.tipText {
+  margin-top: 6px;
+  color: var(--usage-ink-value);
+  font-weight: 400;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.tipMetrics {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.tipMetric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  line-height: 1.5;
+}
+
+.tipMetricLabel {
+  color: var(--usage-ink-label);
   white-space: nowrap;
 }
 
-/* The tip's heading earns its weight from the 1px gap below it, not from a
-   full line box: at this scale a 4px margin read as a paragraph break. */
-.tipTitle {
+.tipMetricValue {
+  color: var(--dsw-alias-label-primary);
   font-weight: 600;
-  margin-bottom: 2px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .tipRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  line-height: 1.5;
 }
 
 /* Inside a tip the series swatch steps down with the text: at 12px the list's
@@ -1239,19 +1402,39 @@
   height: 8px;
 }
 
-/* Hover tooltip breakdown rows for the "Other" aggregate: indented, muted,
-   same gray swatch as the Other step. */
-.tipRowOther {
-  padding-left: 6px;
+.tipRowName {
+  min-width: 0;
+  color: var(--usage-ink-value);
+  overflow-wrap: anywhere;
+}
+
+.tipRowValue {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tipRowOther .tipRowName {
   color: var(--usage-ink-label);
 }
 
-/* The rule that separates a tip's headline from its breakdown: a tight band,
-   because at 12px the old 4px + 4px read as a third line of whitespace. */
+/* Summary metrics sit above this hairline; the breakdown rows below it. */
 .tipBreakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   border-top: 1px solid var(--dsw-alias-border-l1);
-  margin-top: 3px;
-  padding-top: 3px;
+  margin-top: 7px;
+  padding-top: 6px;
+}
+
+.tipSectionLabel {
+  margin-bottom: 1px;
+  color: var(--usage-ink-meta);
+  font-size: var(--usage-font-meta);
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .foot {
@@ -1359,43 +1542,6 @@
   transform: translateX(18px);
 }
 
-/* ── toolbar: export / auto refresh ────────────────────────────────────── */
-
-/* The two extra toolbar actions keep the same 92px floor as refresh/rebuild so
-   the group does not change rhythm; unlike that pair they never swap labels,
-   so a wider min-width would only waste row width. `.refresh, .rebuild` stays
-   its own rule on purpose — the standalone-panel source guard pins it. */
-.exportCsv,
-.autoToggle {
-  flex: 0 0 auto;
-  min-width: 92px;
-}
-
-/* Auto refresh active: the same "on" wash the segmented controls and the
-   armed rebuild use, in the business accent instead of red — it is a mode,
-   not a destructive action. */
-.actions .autoToggleOn,
-.actions .autoToggleOn:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
-}
-
-/* Four actions no longer fit one line on a narrow panel. The base rule keeps
-   `nowrap` (the group must never split at the normal width — see the source
-   guard), so only the narrow band lets it wrap; `min-width: 0` + a shrinkable
-   flex basis keep the wrapped row inside the content column instead of
-   overflowing the page. */
-@media (max-width: 560px) {
-  .actions {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-}
-
 /* ── period-over-period badge ──────────────────────────────────────────── */
 
 /* One muted line under a card value. Neutral colour by design: usage rising is
@@ -1406,6 +1552,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  cursor: help;
   font-size: var(--usage-font-meta);
   line-height: 1.2;
   color: var(--usage-ink-meta);
@@ -1736,8 +1883,10 @@
    (#4D6BFE) stepping from a pale tint to the full blue; the hit-rate curve
    rides the same brand hue.
    Ranks 6-10 extend the reasonix five to ten (this plugin's addition): each
-   is picked to keep the ten hues apart on both themes. */
-.panel {
+   is picked to keep the ten hues apart on both themes.
+   Tooltip swatches also read these palette variables after portaling to body. */
+.panel,
+.tip {
   --dsw-heat-0: #ebedf0;
   --dsw-heat-1: #dbe3ff;
   --dsw-heat-2: #b7c5ff;
@@ -1778,7 +1927,8 @@
    an explicitly chosen dark theme, while the OS media query stays light in
    the manual case — keying off the media query left the charts in the light
    palette on a dark surface. */
-body[data-ds-dark-theme] .panel {
+body[data-ds-dark-theme] .panel,
+body[data-ds-dark-theme] .tip {
   --dsw-heat-0: #21262d;
   --dsw-heat-1: #2f4bd0;
   --dsw-heat-2: #4d6bfe;

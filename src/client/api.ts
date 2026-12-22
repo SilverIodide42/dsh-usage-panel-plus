@@ -11,7 +11,7 @@
  * prefix-stripping proxy; the host's own route key stays absolute
  * (`/usage-panel-plus/api` in src/routes.ts), because only the browser half is relative.
  */
-import type { BackfillStatus, UsageStatsRange, UsageStatsRequest } from '../wire.ts'
+import type { BackfillStatus, UsageClock, UsageStatsRange, UsageStatsRequest } from '../wire.ts'
 
 /** One wire failure. */
 export class UsageApiError extends Error {
@@ -58,6 +58,23 @@ export async function fetchRange(req: UsageStatsRequest): Promise<UsageStatsRang
   return post<UsageStatsRange>('range', req)
 }
 
+/** Host-local calendar/tz facts. Used so the calendar, heatmap window and
+ *  CSV timestamps follow the host's day keys even when the browser's own
+ *  timezone differs. Callers fall back to the browser clock if an older host
+ *  does not expose /meta yet. */
+export async function fetchMeta(): Promise<UsageClock> {
+  const value = await post<Partial<UsageClock>>('meta', {})
+  if (typeof value?.today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.today)) {
+    throw new UsageApiError('bad-response', 'unexpected response from /usage-panel-plus/api/meta')
+  }
+  return {
+    today: value.today,
+    timeZone: typeof value.timeZone === 'string' ? value.timeZone : '',
+    utcOffsetMinutes: typeof value.utcOffsetMinutes === 'number' && Number.isFinite(value.utcOffsetMinutes) ? value.utcOffsetMinutes : -new Date().getTimezoneOffset(),
+    now: typeof value.now === 'number' && Number.isFinite(value.now) ? value.now : Date.now(),
+  }
+}
+
 /** How long one range response stays reusable. Long enough that switching a
  *  range back and forth (or the heatmap window riding a re-render) does not
  *  re-run the aggregation, short enough that a live session's newest calls
@@ -75,6 +92,13 @@ interface RangeCacheEntry {
  *  the whole store, so a short TTL removes the worst of that repeat work
  *  without ever serving data the reader would call stale. */
 const rangeCache = new Map<string, RangeCacheEntry>()
+/** Monotonic request id: only the latest-started read for a key may write the
+ *  cache, so a slow older response cannot overwrite a newer explicit refresh. */
+let nextRequestSeq = 0
+const latestRequestFor = new Map<string, number>()
+/** Bumped by clearRangeCache(): reads started before a rebuild must not
+ *  repopulate the cache after it with pre-rebuild data. */
+let cacheEpoch = 0
 
 /** Stable cache key: the request's own fields in a fixed order, so a
  *  `{range, from, to}` posted by two call sites always hits one entry. */
@@ -98,9 +122,17 @@ export async function fetchRangeCached(
   if (options.noCache !== true) {
     const hit = rangeCache.get(key)
     if (hit !== undefined && Date.now() - hit.at < RANGE_CACHE_TTL_MS) return hit.value
+    if (hit !== undefined) rangeCache.delete(key)
   }
+  const requestSeq = ++nextRequestSeq
+  const requestEpoch = cacheEpoch
+  latestRequestFor.set(key, requestSeq)
   const value = await fetchRange(req)
-  rangeCache.set(key, { at: Date.now(), value })
+  // A newer read for the same key (explicit refresh, range bounce, rebuild)
+  // wins regardless of which response arrived first.
+  if (latestRequestFor.get(key) === requestSeq && cacheEpoch === requestEpoch) {
+    rangeCache.set(key, { at: Date.now(), value })
+  }
   return value
 }
 
@@ -108,6 +140,8 @@ export async function fetchRangeCached(
  *  so every cached aggregate describes data that no longer exists. */
 export function clearRangeCache(): void {
   rangeCache.clear()
+  latestRequestFor.clear()
+  cacheEpoch++
 }
 
 /** Rebuild the statistics from the session logs. The host wipes every row plus

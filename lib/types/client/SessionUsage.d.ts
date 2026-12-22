@@ -12,8 +12,10 @@ export interface SessionUsageProps {
      *  section title rather than silently dropped. */
     unknownRequests?: number;
     t: UsageStatsTranslator;
+    /** Host IANA timezone for date labels (falls back to browser local). */
+    timeZone?: string;
     /** Rank colour of a model ref (the panel's shared model palette), so a row's
      *  accent and its expanded model list agree with the model section. */
     colorForModel?: (model: string) => string;
 }
-export declare function SessionUsage({ sessions, sessionCount, tokens, unknownRequests, t, colorForModel, }: SessionUsageProps): JSX.Element | null;
+export declare function SessionUsage({ sessions, sessionCount, tokens, unknownRequests, t, timeZone, colorForModel, }: SessionUsageProps): JSX.Element | null;

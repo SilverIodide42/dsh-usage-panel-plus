@@ -33,6 +33,9 @@ describe('daysInRange', () => {
   it('returns [] for an inverted range', () => {
     expect(daysInRange('2026-08-03', '2026-08-01')).toEqual([])
   })
+  it('pads years below 1000 consistently with four-digit day keys', () => {
+    expect(daysInRange('0100-01-01', '0100-01-02')).toEqual(['0100-01-01', '0100-01-02'])
+  })
 })
 
 describe('dayKey', () => {
@@ -41,6 +44,9 @@ describe('dayKey', () => {
     // local day.
     const ts = new Date(2026, 7, 2, 23, 30).getTime()
     expect(dayKey(ts)).toBe('2026-08-02')
+  })
+  it('pads a three-digit year to four digits', () => {
+    expect(dayKey(new Date(100, 0, 1, 12).getTime())).toBe('0100-01-01')
   })
 })
 

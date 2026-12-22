@@ -186,7 +186,14 @@ describe('provider usage section', () => {
     })
     const tip = document.querySelector('[role="tooltip"]')!
     expect(tip.textContent).toContain('pa')
-    expect(tip.textContent).toContain('total')
+    expect(tip.textContent).toContain('tipProviderContext')
+    expect(tip.textContent).toContain('tipTokens')
+    expect(tip.textContent).toContain('tipShare')
+    expect(tip.textContent).not.toContain('total:')
+    expect(tip.textContent).not.toContain('percent:')
+    // The breakdown is labelled and rendered as swatch / name / exact value.
+    expect(tip.textContent).toContain('providerModels')
+    expect(tip.querySelectorAll('[class*="tipRowName"]').length).toBe(2)
     // pa served two models; both must be listed with their own volumes.
     expect(tip.textContent).toContain('m1')
     expect(tip.textContent).toContain('m2')

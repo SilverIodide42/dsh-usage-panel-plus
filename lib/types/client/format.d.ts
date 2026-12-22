@@ -74,12 +74,13 @@ export declare function shortSessionId(session: string): string;
  *  calendar year, `YYYY-MM-DD` outside it (the year is redundant noise for a
  *  range this recent). 0 / a non-date renders as an em dash — the "no sample
  *  in range" case. */
-export declare function shortDate(ms: number, now?: Date): string;
+export declare function shortDate(ms: number, now?: Date, timeZone?: string): string;
 /** A local wall-clock `HH:MM:SS` — the "updated at" stamp under the panel. */
 export declare function clockTime(d: Date): string;
-/** A local `YYYY-MM-DD HH:MM:SS` for CSV rows (readable in Excel); the
- *  same 0 / invalid rule as {@link shortDate}, but an empty cell. */
-export declare function dateTimeText(ms: number): string;
+/** A host-local `YYYY-MM-DD HH:MM:SS` for CSV rows (readable in Excel); the
+ *  same 0 / invalid rule as {@link shortDate}, but an empty cell. Without a
+ *  timezone it uses the browser's local clock (pre-meta fallback). */
+export declare function dateTimeText(ms: number, timeZone?: string): string;
 /** X-axis label for a trend bucket key. Day mode keeps the short date; hour
  *  mode names the day at 00:00 (so a three-day span keeps its day boundaries
  *  readable) and the hour everywhere else. */

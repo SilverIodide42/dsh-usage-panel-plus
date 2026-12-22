@@ -42,12 +42,26 @@
 
 import type { Context } from './context-types.ts'
 import type { UsageSessionEvent, UsageSessionHeader, UsageSessionPersistence, UsageSessionSnapshot, UsageSessionStore } from './context-types.ts'
-import type { UsageStore } from './store.ts'
+import type { FoldedEventFrontier, UsageStore } from './store.ts'
 import type { UsageSample } from './query.ts'
-import { dayKey, hourKey } from './query.ts'
+import { dayKey, hourKey, providerOf } from './query.ts'
 import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+
+/** Process-wide scan mutex per shared UsageStore. Stored on globalThis so a
+ *  hot-reloaded collector (new module instance) still queues behind an older
+ *  fiber's in-flight scan instead of replaying the same unseen sessions twice. */
+const SCAN_LOCKS_KEY = '__dshUsagePanelPlusScanLocks'
+function scanLocks(): WeakMap<UsageStore, Promise<void>> {
+  const g = globalThis as unknown as Record<string, unknown>
+  let locks = g[SCAN_LOCKS_KEY] as WeakMap<UsageStore, Promise<void>> | undefined
+  if (locks === undefined) {
+    locks = new WeakMap<UsageStore, Promise<void>>()
+    g[SCAN_LOCKS_KEY] = locks
+  }
+  return locks
+}
 
 /** A usage-bearing event shape we extract from the session log. */
 interface UsageEventData {
@@ -130,6 +144,13 @@ export interface CollectorOptions {
    *  share the domain; one instance instead folds the others' sessions once
    *  their logs go quiet. Default 120 s. */
   quietMs?: number
+}
+
+/** Bound configured backfill workers to a finite integer >= 1. A zero/NaN
+ *  value used to start no workers while still marking the pass complete. */
+export function normalizeBackfillConcurrency(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 4
+  return Math.max(1, Math.min(32, Math.floor(value)))
 }
 
 export interface CollectorStatus {
@@ -351,6 +372,7 @@ export class UsageCollector {
   /** session id -> log mtime (epoch ms), rebuilt once per backfill pass. Only
    *  consulted for sessions this process is NOT live-attached to. */
   private logMtimes = new Map<string, number>()
+  private logSizes = new Map<string, number>()
   /** One fold bucket per live session id: (turn, step) dedupe keys are
    *  session-scoped, so concurrent sessions never collide. */
   private folds = new Map<string, UsageFold>()
@@ -367,6 +389,9 @@ export class UsageCollector {
    *  Value = the first observed seq (-1 sentinel when unknown). */
   private liveMarkBuffer = new Map<string, number>()
   private liveMarkFlushScheduled = false
+  /** In-memory frontier mirror for test doubles that predate the persistent
+   *  store hooks; the real UsageStore persists them in its cursor. */
+  private frontierFallback = new Map<string, FoldedEventFrontier>()
 
   constructor(
     private ctx: Context,
@@ -434,11 +459,13 @@ export class UsageCollector {
   private refreshLogMtimes(): void {
     const root = this.sessionsRoot()
     const next = new Map<string, number>()
+    const nextSizes = new Map<string, number>()
     let workspaces: string[]
     try {
       workspaces = readdirSync(root)
     } catch {
       this.logMtimes = next // no sessions directory: every log counts as quiet
+      this.logSizes = nextSizes
       return
     }
     for (const workspace of workspaces) {
@@ -452,12 +479,37 @@ export class UsageCollector {
         try {
           const stat = statSync(join(root, workspace, id, 'session.v4.jsonl.zstd'))
           next.set(id, stat.mtimeMs)
+          nextSizes.set(id, stat.size)
         } catch {
           // No log for this id (or it is not readable): treat as quiet.
         }
       }
     }
     this.logMtimes = next
+    this.logSizes = nextSizes
+  }
+
+  private logStat(sessionId: string): { mtimeMs: number; size: number } | undefined {
+    const mtimeMs = this.logMtimes.get(sessionId)
+    if (mtimeMs === undefined) return undefined
+    return { mtimeMs, size: this.logSizes.get(sessionId) ?? 0 }
+  }
+
+  /** Cheap pre-check for a quiet session already in the seen set. Missing
+   *  metadata (in-memory test persistence) reads the log to find out; real
+   *  logs use the list snapshot's eventCount or their stat stamp. */
+  private logAdvancedSince(
+    sessionId: string,
+    frontier: FoldedEventFrontier | undefined,
+    eventCount: number | undefined,
+  ): boolean {
+    if (frontier === undefined) return true
+    if (eventCount !== undefined) return eventCount !== frontier.count
+    const stat = this.logStat(sessionId)
+    if (stat !== undefined && frontier.mtimeMs !== undefined && frontier.size !== undefined) {
+      return stat.mtimeMs !== frontier.mtimeMs || stat.size !== frontier.size
+    }
+    return true
   }
 
   /** True when another DSH process is plausibly still appending to this
@@ -517,6 +569,79 @@ export class UsageCollector {
     }
   }
 
+  private async readFoldedEventFrontiers(): Promise<Map<string, FoldedEventFrontier>> {
+    const out = new Map(this.frontierFallback)
+    const read = (this.store as unknown as { foldedEventFrontiers?: () => Promise<Map<string, FoldedEventFrontier>> }).foldedEventFrontiers
+    if (typeof read === 'function') {
+      try {
+        for (const [id, frontier] of await read.call(this.store)) out.set(id, frontier)
+      } catch {
+        // A read failure only loses the cheap skip; treating logs as advanced
+        // is safe (the tail fold still only emits the suffix).
+      }
+    }
+    return out
+  }
+
+  private async markFoldedEventFrontiers(entries: Iterable<readonly [string, FoldedEventFrontier]>): Promise<void> {
+    const list = [...entries]
+    if (list.length === 0) return
+    const write = (this.store as unknown as {
+      markFoldedEventFrontiers?: (entries: Iterable<readonly [string, FoldedEventFrontier]>) => Promise<void>
+    }).markFoldedEventFrontiers
+    if (typeof write === 'function') await write.call(this.store, list)
+    // Mirror only after the persistent commit succeeded (or when the test
+    // double has no persistent hook at all); an uncommitted frontier here
+    // could skip a suffix whose journal was rolled back.
+    for (const [id, frontier] of list) this.frontierFallback.set(id, frontier)
+  }
+
+  private async applyStagedSamples(
+    sessionId: string,
+    samples: readonly UsageSample[],
+    target: 'all' | 'hours' | 'sessions',
+    expectedFrontier?: FoldedEventFrontier,
+  ): Promise<void> {
+    if (samples.length === 0) return
+    const apply = (this.store as unknown as {
+      applySessionSamples?: (
+        session: string,
+        samples: readonly UsageSample[],
+        target: 'all' | 'hours' | 'sessions',
+        expectedFrontier?: FoldedEventFrontier,
+      ) => Promise<void>
+    }).applySessionSamples
+    if (typeof apply === 'function') {
+      await apply.call(this.store, sessionId, samples, target, expectedFrontier)
+      return
+    }
+    // Compatibility for older stores/test doubles: no cross-row rollback,
+    // but the whole session was already read/folded before the first write.
+    for (const sample of samples) {
+      if (target === 'hours') await this.store.recordHours(sample)
+      else if (target === 'sessions') await this.store.recordSession(sample)
+      else await this.store.record(sample)
+    }
+  }
+
+  /** FIFO per-store scan lock. Returns null when the signal aborted before
+   *  this scan could start; otherwise the caller must invoke release(). */
+  private async acquireScanLock(signal?: AbortSignal): Promise<(() => void) | null> {
+    if (signal?.aborted) return null
+    const locks = scanLocks()
+    const previous = locks.get(this.store) ?? Promise.resolve()
+    let release!: () => void
+    const own = new Promise<void>((resolve) => { release = resolve })
+    const tail = previous.then(() => own, () => own)
+    locks.set(this.store, tail)
+    await previous.catch(() => {})
+    if (signal?.aborted) {
+      release()
+      return null
+    }
+    return release
+  }
+
   /** Record one session's display title through the optional store hook. */
   private recordSessionTitle(session: string, title: string): void {
     if (session === '' || title === '') return
@@ -543,6 +668,158 @@ export class UsageCollector {
     const store = this.store as unknown as { markSessionsReady?: () => Promise<void> }
     if (typeof store.markSessionsReady !== 'function') return
     await store.markSessionsReady.call(this.store)
+  }
+
+  private async sessionsSeenSafely(): Promise<Set<string>> {
+    const read = (this.store as unknown as { sessionsSeenSessions?: () => Promise<Set<string>> }).sessionsSeenSessions
+    if (typeof read !== 'function') return new Set()
+    try {
+      return await read.call(this.store)
+    } catch {
+      return new Set()
+    }
+  }
+
+  /** Fold a complete external log for tail work. Inherited (fork-copied)
+   *  events never emit samples, but their route markers are still observed so
+   *  a child's appended route-less chunk keeps the right attribution. */
+  private foldLogForTail(
+    sessionEvents: readonly UsageSessionEvent[],
+    inheritedCut: number,
+  ): {
+    emitted: Array<{ at: number; sample: UsageSample }>
+    titles: Array<{ at: number; title: string }>
+  } {
+    const fold = new UsageFold()
+    const emitted: Array<{ at: number; sample: UsageSample }> = []
+    const titles: Array<{ at: number; title: string }> = []
+    let route = ''
+    let index = 0
+    for (const ev of sessionEvents) {
+      const at = index++
+      if (ev.type === 'request/context') {
+        const data = ev.data as RequestContextData
+        if (data.provider && data.model) route = `${data.provider}/${data.model}`
+        else if (data.model) route = data.model
+      } else if (ev.type === 'assistant/message') {
+        const ref = UsageCollector.refOf((ev.data as AssistantMessageData).message?.source)
+        if (ref !== undefined) route = ref
+      }
+      if (inheritedCut > 0 && typeof ev.seq === 'number' && ev.seq < inheritedCut) continue
+      if (ev.type === 'session/title') {
+        const title = (ev.data as { title?: unknown } | undefined)?.title
+        if (typeof title === 'string' && title !== '') titles.push({ at, title })
+      }
+      const sample = fold.fold(ev)
+      if (sample) {
+        if (!sample.turn && sample.model === undefined) sample.model = route || undefined
+        if (typeof ev.time === 'number') sample.at = ev.time
+        emitted.push({ at, sample })
+      }
+    }
+    return { emitted, titles }
+  }
+
+  /** Legacy seen session without a persisted frontier: old versions never
+   *  recorded where they stopped folding, so infer the already counted prefix
+   *  by matching the session table's totals against cumulative full-log fold
+   *  totals. A strict prefix match emits exactly the missing suffix; full
+   *  match/unknown shape only establishes a baseline (never guesses rows). */
+  private async reconcileLegacyTail(
+    sessionId: string,
+    sessionEvents: readonly UsageSessionEvent[],
+    inheritedCut: number,
+    frontier: FoldedEventFrontier,
+    includeSession: boolean,
+    signal: AbortSignal | undefined,
+  ): Promise<'done' | 'aborted'> {
+    type Tally = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; requests: number; turns: number }
+    const fields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'requests', 'turns'] as const
+    const readRows = (this.store as unknown as {
+      sessionRowsForSession?: (id: string) => Promise<Array<{ day: string; provider: string; model: string } & Tally>>
+    }).sessionRowsForSession
+    let rows: Array<{ day: string; provider: string; model: string } & Tally> | null = null
+    if (typeof readRows === 'function') {
+      try {
+        rows = await readRows.call(this.store, sessionId)
+      } catch {
+        rows = null
+      }
+    }
+    if (signal?.aborted) return 'aborted'
+    const baseline = async (): Promise<'done'> => {
+      await this.markFoldedEventFrontiers([[sessionId, frontier]])
+      return 'done'
+    }
+    if (rows === null || rows.length === 0) return baseline()
+    const { emitted, titles } = this.foldLogForTail(sessionEvents, inheritedCut)
+    const aggregate = (sample: UsageSample): { key: string; value: Tally } => {
+      const provider = sample.turn ? 'default' : providerOf(sample.model && sample.model !== '' ? sample.model : '(unknown)')
+      const model = sample.turn ? '(turns)' : sample.model && sample.model !== '' ? sample.model : '(unknown)'
+      return {
+        key: `${sample.day}|${provider}|${model}`,
+        value: {
+          inputTokens: sample.inputTokens,
+          outputTokens: sample.outputTokens,
+          cacheReadTokens: sample.cacheReadTokens,
+          cacheWriteTokens: sample.cacheWriteTokens,
+          requests: sample.request ? 1 : 0,
+          turns: sample.turn ? 1 : 0,
+        },
+      }
+    }
+    const add = (map: Map<string, Tally>, key: string, value: Tally): void => {
+      const cur = map.get(key)
+      if (cur === undefined) {
+        map.set(key, { ...value })
+        return
+      }
+      for (const field of fields) cur[field] += value[field]
+    }
+    const existing = new Map<string, Tally>()
+    for (const row of rows) {
+      add(existing, `${row.day}|${row.provider}|${row.model}`, {
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        cacheReadTokens: row.cacheReadTokens,
+        cacheWriteTokens: row.cacheWriteTokens,
+        requests: row.requests,
+        turns: row.turns,
+      })
+    }
+    const matches = (cum: Map<string, Tally>): boolean => {
+      if (cum.size !== existing.size) return false
+      for (const [key, value] of cum) {
+        const expected = existing.get(key)
+        if (expected === undefined) return false
+        for (const field of fields) if (value[field] !== expected[field]) return false
+      }
+      return true
+    }
+    const cumulative = new Map<string, Tally>()
+    let bestK: number | undefined
+    if (matches(cumulative)) bestK = 0
+    for (let i = 0; i < emitted.length; i++) {
+      const { key, value } = aggregate(emitted[i]!.sample)
+      add(cumulative, key, value)
+      if (matches(cumulative)) bestK = i + 1
+    }
+    // No exact prefix (legacy attribution rule differed, a pruned log, or
+    // partial rows): only establish the current end — never guess a suffix.
+    if (bestK === undefined || bestK >= emitted.length) return baseline()
+    const suffix = emitted.slice(bestK)
+    if (signal?.aborted) return 'aborted'
+    const firstSuffixAt = suffix[0]!.at
+    for (const title of titles) {
+      if (title.at >= firstSuffixAt) this.recordSessionTitle(sessionId, title.title)
+    }
+    const staged: UsageSample[] = suffix.map(({ sample }) => includeSession
+      ? { ...sample, session: sessionId }
+      : { ...sample, session: undefined })
+    await this.applyStagedSamples(sessionId, staged, 'all', frontier)
+    await this.markFoldedEventFrontiers([[sessionId, frontier]])
+    this.status.scannedSessions++
+    return 'done'
   }
 
   /** Attach the live listeners (call once from apply). */
@@ -758,14 +1035,19 @@ export class UsageCollector {
     if (this.status.running) return
     if (signal?.aborted) return
     this.status.running = true
-    this.status.error = undefined
-    this.status.pendingSessions = 0
-    // One stat pass, reused by every worker in this scan. Sessions whose log
-    // changed within `quietMs` belong to another DSH process that is still
-    // writing them; folding a half-written log would mark it seen and strand
-    // the rest, so they are deferred to a later pass instead.
-    this.refreshLogMtimes()
+    const release = await this.acquireScanLock(signal)
+    if (release === null) {
+      this.status.running = false
+      return
+    }
     try {
+      this.status.error = undefined
+      this.status.pendingSessions = 0
+      // One stat pass, reused by every worker in this scan. Sessions whose log
+      // changed within `quietMs` belong to another DSH process that is still
+      // writing them; folding a half-written log would mark it seen and strand
+      // the rest, so they are deferred to a later pass instead.
+      this.refreshLogMtimes()
       // Dual-path list: alpha (0.1.3+, incl. 0.1.5-alpha.1) exposes open()
       // and takes { signal }; rc.1 takes a bare signal and returns header
       // rows. Snapshots normalize to their inner header; malformed rows
@@ -774,11 +1056,17 @@ export class UsageCollector {
       const rawList = useAlphaList
         ? await persistence.list(signal === undefined ? undefined : { signal })
         : await persistence.list(signal as never)
+      const headerEventCounts = new Map<string, number>()
       const headers = (rawList as Array<UsageSessionHeader | UsageSessionSnapshot>)
         .map((item) => {
-          const snap = item as { header?: { id?: unknown } }
-          if (snap !== null && typeof snap === 'object' && 'header' in snap && snap.header !== null && typeof snap.header === 'object' && typeof snap.header.id === 'string') return snap.header as UsageSessionHeader
-          return item as UsageSessionHeader
+          const snap = item as { header?: { id?: unknown }; eventCount?: unknown }
+          if (snap !== null && typeof snap === 'object' && 'header' in snap && snap.header !== null && typeof snap.header === 'object' && typeof snap.header.id === 'string') {
+            if (typeof snap.eventCount === 'number') headerEventCounts.set(snap.header.id, snap.eventCount)
+            return snap.header as UsageSessionHeader
+          }
+          const header = item as UsageSessionHeader
+          if (typeof snap?.eventCount === 'number' && typeof header?.id === 'string') headerEventCounts.set(header.id, snap.eventCount)
+          return header
         })
         .filter((h) => typeof h?.id === 'string' && h.id !== '')
       // The cursor keeps a reboot's backfill from re-folding sessions the
@@ -800,63 +1088,84 @@ export class UsageCollector {
         : target === 'sessions'
           ? await this.store.sessionsLiveSequences()
           : await this.store.liveSequences()
-      // seen alone decides target selection: a session enters
-      // backfilledSessions only after its whole replayable range was cleanly
-      // folded, so selecting it again would multiply that range by the boot
-      // count (the boundary bounds WHAT a not-yet-seen session may replay,
-      // never WHETHER a seen one does).
-      const targets = headers.filter((h) => !seen.has(h.id))
-      this.status.total = targets.length
-      this.status.done = 0
-      const concurrency = this.options.backfillConcurrency ?? 4
-      let next = 0
-      const completed: string[] = []
-      // A `'all'` pass covers each target's WHOLE replayable range only on a
-      // fresh install or a rebuild (empty day cursor). An upgrade pass replays
-      // just the not-yet-seen prefixes, so it must NOT touch the session
-      // dimension: the sessions table is filled by its own upgrade pass, which
-      // replays every log from scratch. Writing session rows here (or marking
-      // the session cursor) used to strand live-at-boot sessions' pre-boot
-      // usage — the day cursor's live boundary capped the replay far below the
-      // log, yet those sessions entered the session "seen" set and were never
-      // replayed by the sessions pass.
       const allCoversSessions = target === 'all' && dayCursorWasEmpty
-      // Each target writes and marks its own surfaces: an upgrade pass must
-      // not touch the tables whose cursors are already advanced, and must not
-      // mark their sessions seen.
-      const writeSample = target === 'hours'
-        ? (sample: UsageSample): Promise<void> => this.store.recordHours(sample)
-        : target === 'sessions'
-          ? (sample: UsageSample): Promise<void> => this.store.recordSession(sample)
-          : allCoversSessions
-            ? (sample: UsageSample): Promise<void> => this.store.record(sample)
-            : // Day/hour only: the session row belongs to the sessions pass,
-              // which replays this log in full and writes it once.
-              (sample: UsageSample): Promise<void> => this.store.record({ ...sample, session: undefined })
+      // Quiet external sessions already in `seen` are not replayed from
+      // scratch: their persisted event frontier lets a later catch-up pass
+      // fold only appended events. Live sessions stay owned by the live path.
+      const seenFrontiers = target === 'all' ? await this.readFoldedEventFrontiers() : new Map<string, FoldedEventFrontier>()
+      const sessionsSeenForTail = target === 'all' ? await this.sessionsSeenSafely() : new Set<string>()
+      const liveNowIds = new Set(sessions.list().map((s) => s.id))
+      const unseen = headers.filter((h) => !seen.has(h.id))
+      const tailHeaders = target === 'all'
+        ? headers.filter((h) => seen.has(h.id)
+          && !liveNowIds.has(h.id)
+          && !this.logStillGrowing(h.id)
+          && this.logAdvancedSince(h.id, seenFrontiers.get(h.id), headerEventCounts.get(h.id)))
+        : []
+      const workItems: Array<{ header: UsageSessionHeader; mode: 'new' | 'tail' }> = [
+        ...unseen.map((header) => ({ header, mode: 'new' as const })),
+        ...tailHeaders.map((header) => ({ header, mode: 'tail' as const })),
+      ]
+      this.status.total = workItems.length
+      this.status.done = 0
+      const concurrency = normalizeBackfillConcurrency(this.options.backfillConcurrency)
+      let next = 0
+      const completed: Array<{ id: string; frontier?: FoldedEventFrontier }> = []
       const flushCompleted = async (): Promise<void> => {
         if (completed.length === 0) return
         const batch = completed.splice(0, completed.length)
+        const ids = batch.map((entry) => entry.id)
         if (target === 'hours') {
-          await this.store.markHoursSeenSessions(batch)
+          await this.store.markHoursSeenSessions(ids)
           return
         }
         if (target === 'sessions') {
-          await this.store.markSessionsSeenSessions(batch)
+          await this.store.markSessionsSeenSessions(ids)
           return
         }
-        await this.store.markSeenSessions(batch)
-        await this.store.markHoursSeenSessions(batch)
+        const frontiers = batch.flatMap((entry) => entry.frontier === undefined ? [] : [[entry.id, entry.frontier] as const])
+        await this.store.markSeenSessions(ids, frontiers, { hours: true, sessions: allCoversSessions })
+        await this.store.markHoursSeenSessions(ids)
+        for (const [id, frontier] of frontiers) this.frontierFallback.set(id, frontier)
         // The session rows (and cursor) are the sessions pass's own surface
         // unless this all-pass is a full replay (fresh install / rebuild) —
         // marking them here is exactly the stranded-coverage bug above.
-        if (allCoversSessions) await this.markSessionsSeenSafely(batch)
+        if (allCoversSessions) await this.markSessionsSeenSafely(ids)
+      }
+      const readLog = async (id: string): Promise<{ events: readonly UsageSessionEvent[]; inheritedCut: number; aborted: boolean }> => {
+        if (typeof persistence.open === 'function') {
+          const handle = await persistence.open(id, 'read', signal === undefined ? undefined : { signal })
+          try {
+            const cut = handle.inheritedEventCount
+            const inheritedCut = typeof cut === 'number' && Number.isSafeInteger(cut) && cut >= 0 ? cut : 0
+            const collected: UsageSessionEvent[] = []
+            let offset = 0
+            const PAGE = 500
+            for (;;) {
+              if (signal?.aborted) return { events: [], inheritedCut, aborted: true }
+              const slice = await handle.read(offset, PAGE, signal === undefined ? undefined : { signal })
+              const page = ((slice && slice.events) ? slice.events : []) as readonly UsageSessionEvent[]
+              if (page.length === 0) break
+              for (const ev of page) collected.push(ev)
+              offset += page.length
+            }
+            return { events: collected, inheritedCut, aborted: false }
+          } finally {
+            await handle.close().catch(() => {})
+          }
+        }
+        if (typeof persistence.inspect === 'function') {
+          const inspection = await persistence.inspect(id, signal)
+          return { events: inspection.events, inheritedCut: inspection.inheritedEventCount ?? 0, aborted: false }
+        }
+        throw new Error('no readable persistence seam (need open or inspect)')
       }
       const worker = async () => {
         for (;;) {
           if (signal?.aborted) return
           const i = next++
-          if (i >= targets.length) return
-          const header = targets[i]!
+          if (i >= workItems.length) return
+          const { header, mode } = workItems[i]!
           this.status.lastSessionId = header.id
           const boundary = liveSeq.get(header.id)
           // Liveness recheck at replay time: the snapshot above ages as the
@@ -866,77 +1175,103 @@ export class UsageCollector {
           // mid-scan with a boundary written after our snapshot, and the
           // stale absence must not widen what we replay.
           const isLiveNow = sessions.list().some((s) => s.id === header.id)
-          const liveOwnedWhole = isLiveNow && (boundary === undefined || boundary < 0)
-          if (liveOwnedWhole) {
-            this.status.done++
-            continue
-          }
-          // Cross-process quiescence: a session THIS process is not attached to
-          // can still be running in another DSH profile (headless / web / CLI).
-          // Replaying a half-written log would mark it seen and strand every
-          // later event, so defer it — the next catch-up pass picks it up once
-          // the file stops growing. Live sessions here are exempt: their prefix
-          // replay is already bounded by the live cursor.
-          if (!isLiveNow && this.logStillGrowing(header.id)) {
-            this.status.pendingSessions++
-            this.status.done++
-            continue
-          }
-          // Seq partition for everything below:
-          // - no boundary recorded → no live pass ever folded this log →
-          //   replay from scratch;
-          // - negative sentinel (-1, observed with unknown boundary) →
-          //   replay nothing rather than risk a duplicate;
-          // - valid boundary N → replay exactly [0, N);
-          // - a fork-inherited prefix [0, inheritedEventCount) is skipped
-          //   separately in the loop (the parent session owns those events).
-          const fromScratch = boundary === undefined
-          const replayNothing = !fromScratch && boundary < 0
-          const skipLiveOwned = (ev: UsageSessionEvent): boolean => {
-            if (replayNothing) return true
-            if (fromScratch) return false
-            return typeof ev.seq === 'number' && ev.seq >= (boundary as number)
-          }
-          // One FRESH fold per session replay: (turn, step) keys are
-          // session-scoped, so concurrent replays must never share a fold.
-          const fold = new UsageFold()
-          let route = ''
           try {
-            // Dual-path read: alpha open()+paged read()+close() wins when
-            // present (the only seam on 0.1.3+, `inspect` removed upstream);
-            // rc.1 inspect() is the fallback. Both yield the same
-            // (events, inheritedCut) pair for the shared fold below.
-            let sessionEvents: readonly UsageSessionEvent[]
-            let inheritedCut: number
-            if (typeof persistence.open === 'function') {
-              const handle = await persistence.open(header.id, 'read', signal === undefined ? undefined : { signal })
-              try {
-                const cut = handle.inheritedEventCount
-                inheritedCut = typeof cut === 'number' && Number.isSafeInteger(cut) && cut >= 0 ? cut : 0
-                const collected: UsageSessionEvent[] = []
-                let offset = 0
-                const PAGE = 500
-                for (;;) {
-                  if (signal?.aborted) return
-                  const slice = await handle.read(offset, PAGE, signal === undefined ? undefined : { signal })
-                  const page = ((slice && slice.events) ? slice.events : []) as readonly UsageSessionEvent[]
-                  if (page.length === 0) break
-                  for (const ev of page) collected.push(ev)
-                  offset += page.length
-                }
-                sessionEvents = collected
-              } finally {
-                await handle.close().catch(() => {})
+            if (mode === 'tail') {
+              if (isLiveNow) continue
+              if (this.logStillGrowing(header.id)) {
+                this.status.pendingSessions++
+                continue
               }
-            } else if (typeof persistence.inspect === 'function') {
-              const inspection = await persistence.inspect(header.id, signal)
-              // Fork-inherited cut (DSH >= 0.1.2-rc.1): a forked child keeps
-              // parent-copied prefix; parent backfill owns it, skip here.
-              inheritedCut = inspection.inheritedEventCount ?? 0
-              sessionEvents = inspection.events
-            } else {
-              throw new Error('no readable persistence seam (need open or inspect)')
+              const log = await readLog(header.id)
+              if (log.aborted) return
+              const sessionEvents = log.events
+              const inheritedCut = log.inheritedCut
+              let lastSeq = -1
+              for (const ev of sessionEvents) {
+                if (typeof ev.seq === 'number' && Number.isFinite(ev.seq) && ev.seq > lastSeq) lastSeq = ev.seq
+              }
+              const stat = this.logStat(header.id)
+              const frontier: FoldedEventFrontier = {
+                count: sessionEvents.length,
+                lastSeq,
+                ...(stat === undefined ? {} : { mtimeMs: stat.mtimeMs, size: stat.size }),
+              }
+              const prev = seenFrontiers.get(header.id)
+              if (prev === undefined) {
+                const outcome = await this.reconcileLegacyTail(
+                  header.id,
+                  sessionEvents,
+                  inheritedCut,
+                  frontier,
+                  sessionsSeenForTail.has(header.id),
+                  signal,
+                )
+                if (outcome === 'aborted') return
+              } else if (sessionEvents.length > prev.count) {
+                // Append-only growth by array length (event seq may be absent
+                // or non-monotonic in a damaged append): refold the whole log
+                // for route/dedupe state, but emit only the new suffix.
+                const { emitted, titles } = this.foldLogForTail(sessionEvents, inheritedCut)
+                if (signal?.aborted) return
+                for (const title of titles) {
+                  if (title.at >= prev.count) this.recordSessionTitle(header.id, title.title)
+                }
+                const staged: UsageSample[] = emitted
+                  .filter(({ at }) => at >= prev.count)
+                  .map(({ sample }) => sessionsSeenForTail.has(header.id)
+                    ? { ...sample, session: header.id }
+                    : { ...sample, session: undefined })
+                if (signal?.aborted) return
+                if (staged.length > 0) await this.applyStagedSamples(header.id, staged, 'all', frontier)
+                // Ignore an abort arriving during the bounded commit: once
+                // rows land the frontier commit must land too, or a retry
+                // would replay the same suffix.
+                await this.markFoldedEventFrontiers([[header.id, frontier]])
+                this.status.scannedSessions++
+              } else if (prev.count !== frontier.count || prev.lastSeq !== frontier.lastSeq
+                || (stat !== undefined && (prev.mtimeMs !== stat.mtimeMs || prev.size !== stat.size))) {
+                // Truncated/replaced log or metadata-only touch: never invent
+                // a suffix from a non-append change; just record the new end.
+                await this.markFoldedEventFrontiers([[header.id, frontier]])
+              }
+              continue
             }
+            const liveOwnedWhole = isLiveNow && (boundary === undefined || boundary < 0)
+            if (liveOwnedWhole) continue
+            // Cross-process quiescence: a session THIS process is not attached to
+            // can still be running in another DSH profile (headless / web / CLI).
+            // Replaying a half-written log would mark it seen and strand every
+            // later event, so defer it — the next catch-up pass picks it up once
+            // the file stops growing. Live sessions here are exempt: their prefix
+            // replay is already bounded by the live cursor.
+            if (!isLiveNow && this.logStillGrowing(header.id)) {
+              this.status.pendingSessions++
+              continue
+            }
+            // Seq partition for everything below:
+            // - no boundary recorded → no live pass ever folded this log →
+            //   replay from scratch;
+            // - negative sentinel (-1, observed with unknown boundary) →
+            //   replay nothing rather than risk a duplicate;
+            // - valid boundary N → replay exactly [0, N);
+            // - a fork-inherited prefix [0, inheritedEventCount) is skipped
+            //   separately in the loop (the parent session owns those events).
+            const fromScratch = boundary === undefined
+            const replayNothing = !fromScratch && boundary < 0
+            const skipLiveOwned = (ev: UsageSessionEvent): boolean => {
+              if (replayNothing) return true
+              if (fromScratch) return false
+              return typeof ev.seq === 'number' && ev.seq >= (boundary as number)
+            }
+            // One FRESH fold per session replay: (turn, step) keys are
+            // session-scoped, so concurrent replays must never share a fold.
+            const fold = new UsageFold()
+            let route = ''
+            const staged: UsageSample[] = []
+            const log = await readLog(header.id)
+            if (log.aborted) return
+            const sessionEvents = log.events
+            const inheritedCut = log.inheritedCut
             for (const ev of sessionEvents) {
               if (signal?.aborted) return
               if (skipLiveOwned(ev)) continue
@@ -967,12 +1302,35 @@ export class UsageCollector {
                 if (!sample.turn && sample.model === undefined) sample.model = route || undefined
                 sample.session = header.id
                 if (typeof ev.time === 'number') sample.at = ev.time
-                await writeSample(sample)
+                // Stage the whole session first; commit only after a clean
+                // read/fold, so an abort or read error leaves zero writes.
+                if (target === 'all' && !allCoversSessions) staged.push({ ...sample, session: undefined })
+                else staged.push(sample)
+              }
+            }
+            // Atomic-in-process batch with crash-safe journal (real store).
+            // The commit is not interruptible once started: finishing one
+            // bounded session then recording it seen is safer than a partial
+            // prefix that a later retry would double count.
+            if (staged.length > 0) await this.applyStagedSamples(header.id, staged, target)
+            // Remember the folded end of quiet EXTERNAL logs so later catch-up
+            // passes can fold appended events. Live logs stay live-owned.
+            let frontier: FoldedEventFrontier | undefined
+            if (target === 'all' && !isLiveNow && boundary === undefined) {
+              let lastSeq = -1
+              for (const ev of sessionEvents) {
+                if (typeof ev.seq === 'number' && Number.isFinite(ev.seq) && ev.seq > lastSeq) lastSeq = ev.seq
+              }
+              const stat = this.logStat(header.id)
+              frontier = {
+                count: sessionEvents.length,
+                lastSeq,
+                ...(stat === undefined ? {} : { mtimeMs: stat.mtimeMs, size: stat.size }),
               }
             }
             // Mark only after a clean replay, so a failed session retries on
             // the next boot instead of being silently skipped forever.
-            completed.push(header.id)
+            completed.push({ id: header.id, ...(frontier === undefined ? {} : { frontier }) })
             if (completed.length >= MARK_BATCH) await flushCompleted()
             this.status.scannedSessions++
           } catch (err) {
@@ -983,7 +1341,7 @@ export class UsageCollector {
           }
         }
       }
-      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, targets.length)) }, worker))
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, workItems.length)) }, worker))
       await flushCompleted()
       // Claim a derived history only when this pass covered what it set out
       // to cover: the pass's own target, or a fresh-install/rebuild pass
@@ -995,6 +1353,7 @@ export class UsageCollector {
       }
     } finally {
       this.status.running = false
+      release()
     }
   }
 }

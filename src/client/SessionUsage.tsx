@@ -27,7 +27,7 @@ import { useId, useState } from 'react'
 import clsx from 'clsx'
 import { ChevronDown, ChevronRight, Database } from 'lucide-react'
 import type { SessionTokenUsage } from '../wire.ts'
-import { formatCompact, cacheRateText, formatPercent, modelNameOf, providerOf, shortDate, shortSessionId } from './format.ts'
+import { formatCompact, formatTokens, cacheRateText, formatPercent, modelNameOf, providerOf, shortDate, shortSessionId } from './format.ts'
 import type { UsageStatsTranslator } from './index.tsx'
 import css from './UsageStatsPanel.module.css'
 
@@ -43,6 +43,8 @@ export interface SessionUsageProps {
    *  section title rather than silently dropped. */
   unknownRequests?: number
   t: UsageStatsTranslator
+  /** Host IANA timezone for date labels (falls back to browser local). */
+  timeZone?: string
   /** Rank colour of a model ref (the panel's shared model palette), so a row's
    *  accent and its expanded model list agree with the model section. */
   colorForModel?: (model: string) => string
@@ -63,6 +65,7 @@ export function SessionUsage({
   tokens,
   unknownRequests = 0,
   t,
+  timeZone,
   colorForModel,
 }: SessionUsageProps): JSX.Element | null {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set<string>())
@@ -110,6 +113,14 @@ export function SessionUsage({
             const accent = topModel === undefined || colorForModel === undefined
               ? undefined
               : colorForModel(topModel.model)
+            let rateHint = t('hitRateUnavailable')
+            if (session.cacheHit + session.cacheMiss > 0) {
+              rateHint = t('sessionHitRateHint', {
+                rate: cacheRateText(session.cacheHit, session.cacheMiss),
+                hit: formatTokens(session.cacheHit),
+                miss: formatTokens(session.cacheMiss),
+              })
+            }
             return (
               <li key={session.session} className={css.sessionItem}>
                 {/* One row-sized button: the whole line is the toggle, and the
@@ -119,7 +130,7 @@ export function SessionUsage({
                 <button
                   type="button"
                   className={clsx(css.sessionRow, isOpen && css.sessionRowOpen)}
-                  title={session.session}
+                  title={t('sessionIdHint', { id: session.session })}
                   aria-expanded={isOpen}
                   // Only while the list exists: aria-controls must not name a
                   // node that the collapsed state has not rendered.
@@ -151,7 +162,7 @@ export function SessionUsage({
                       <span className={css.sessionDot} aria-hidden="true">·</span>
                       <span>{t('turnsShort', { n: session.turns })}</span>
                       <span className={css.sessionDot} aria-hidden="true">·</span>
-                      <span>{t('lastActive')} {shortDate(session.lastSeen)}</span>
+                      <span>{t('lastActive')} {shortDate(session.lastSeen, undefined, timeZone)}</span>
                     </span>
                   </span>
                   <span className={css.sessionValues}>
@@ -166,7 +177,7 @@ export function SessionUsage({
                       <span className={css.sessionDot} aria-hidden="true">·</span>
                       <span
                         className={css.sessionHitRate}
-                        title={`${t('hitRateLabel')}: ${t('cacheRateHint')}`}
+                        title={rateHint}
                         aria-label={`${t('hitRateLabel')} ${cacheRateText(session.cacheHit, session.cacheMiss)}`}
                       >
                         <Database size={9} aria-hidden="true" />

@@ -44,17 +44,85 @@ describe('UsageStatsSection', () => {
     expect(screen.getByRole('button', { name: 'rangeCustom' })).toBeTruthy()
   })
 
-  it('opens the custom date picker as an overlay instead of adding fields to the toolbar row', () => {
-    const { container } = render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
+  it('opens the custom calendar dialog as an overlay without committing the range', () => {
+    render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
+    const trigger = screen.getByRole('button', { name: 'rangeCustom' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(trigger.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    // Still the committed preset: opening is only a draft until Apply.
+    expect(trigger.getAttribute('aria-pressed')).toBe('false')
+    const dialog = screen.getByRole('dialog', { name: 'rangeCustom' })
+    expect(dialog.querySelectorAll('input[type="date"]').length).toBe(0)
+    expect(dialog.querySelectorAll('[class*="calendarDay"]').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'prevMonth' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'nextMonth' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'apply' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'cancel' })).toBeTruthy()
+
+    // Escape closes and returns focus to the disclosure.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger)
+
+    // A pointer outside the dock also dismisses the draft.
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('commits the prefilled calendar pair only when Apply is pressed', async () => {
+    const RANGE = {
+      from: '2026-08-01', to: '2026-08-26', tokens: 12_345, requests: 3, turns: 2,
+      cacheHit: 9_000, cacheMiss: 3_345, activeDays: 2, topModel: 'p/m', topProvider: 'p',
+      daily: [], models: [], providers: [],
+    }
+    const customCalls: Array<{ from?: string; to?: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) as { range?: string; from?: string; to?: string } : undefined
+      if (body?.range === 'custom') customCalls.push(body)
+      return { ok: true, json: async () => ({ ok: true, value: RANGE }) } as unknown as Response
+    }))
+    const settle = async (): Promise<void> => {
+      await act(async () => { await new Promise((r) => { setTimeout(r, 0) }) })
+    }
+    render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
+    await settle()
+    const trigger = screen.getByRole('button', { name: 'rangeCustom' })
+    fireEvent.click(trigger)
+    // The draft is seeded from the range currently on screen, so Apply means
+    // "keep this exact window as a custom range".
+    expect(screen.getByText('2026-08-01')).toBeTruthy()
+    expect(screen.getByText('2026-08-26')).toBeTruthy()
+    const apply = screen.getByRole('button', { name: 'apply' }) as HTMLButtonElement
+    expect(apply.disabled).toBe(false)
+    fireEvent.click(apply)
+    await settle()
+    expect(trigger.getAttribute('aria-pressed')).toBe('true')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(customCalls.some((call) => call.from === '2026-08-01' && call.to === '2026-08-26')).toBe(true)
+  })
+
+  it('opens an empty Custom draft when the displayed range is longer than the 366-day limit', async () => {
+    const LONG = {
+      from: '2024-01-01', to: '2026-12-22', tokens: 12_345, requests: 3, turns: 2,
+      cacheHit: 9_000, cacheMiss: 3_345, activeDays: 2, topModel: 'p/m', topProvider: 'p',
+      daily: [], models: [], providers: [],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, value: LONG }) } as unknown as Response)))
+    render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
+    await act(async () => { await new Promise((r) => { setTimeout(r, 0) }) })
     fireEvent.click(screen.getByRole('button', { name: 'rangeCustom' }))
-    const popover = container.querySelector('[class*="customPopover"]')
-    expect(popover).not.toBeNull()
-    expect(popover!.querySelectorAll('input[type="date"]').length).toBe(2)
-    // Incomplete pair: the hint lives inside the overlay too, never as an
-    // extra in-flow row that would push the cards below.
-    expect(popover!.textContent).toContain('customIncomplete')
-    expect(screen.getByLabelText('from')).toBeTruthy()
-    expect(screen.getByLabelText('to')).toBeTruthy()
+    // No silently prefilled last-30-days draft: the user must pick a valid pair.
+    expect(screen.getByText('customIncomplete')).toBeTruthy()
+    expect(screen.queryByText('customPickEnd')).toBeNull()
+    const apply = screen.getByRole('button', { name: 'apply' }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(document.querySelectorAll('[data-range-edge]').length).toBe(0)
   })
 
   it('marks the "all" chip active when picked, and unmarks the one before it', () => {
@@ -134,8 +202,13 @@ describe('UsageStatsSection', () => {
       daily: [], models: [], providers: [],
     }
     let rangeCalls = 0
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
       const body = init?.body ? JSON.parse(init.body as string) : undefined
+      // Clock metadata (an older stub returns a non-clock value; fetchMeta
+      // rejects it and the panel keeps its browser-clock fallback).
+      if (url.includes('api/meta')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, value: RANGE }) } as unknown as Response)
+      }
       // The heatmap uses a custom-range request; the data load uses presets.
       if (body?.range === 'custom') {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, value: RANGE }) } as unknown as Response)
@@ -195,12 +268,11 @@ describe('UsageStatsPanelPage', () => {
     daily: [], models: [], providers: [],
   }
 
-  it('wraps the panel in the content column the Plugins page gives it, with the back control', async () => {
+  it('wraps the panel in the content column without a title/back header', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true, json: async () => ({ ok: true, value: RANGE }),
     } as unknown as Response)))
-    const goBack = vi.fn()
-    const { container } = render(<UsageStatsPanelPage {...({ t, goBack } as UsageStatsPanelPageProps)} />)
+    const { container } = render(<UsageStatsPanelPage {...({ t } as UsageStatsPanelPageProps)} />)
     await act(async () => { await new Promise((r) => { setTimeout(r, 0) }) })
     // The sidebar row selects this mount; it must render the SAME panel, wrapped
     // so the charts get the Plugins page's content column instead of stretching
@@ -208,17 +280,19 @@ describe('UsageStatsPanelPage', () => {
     const page = container.firstElementChild as HTMLElement
     expect(page.className).toContain('page')
     expect(page.querySelector('[class*="toolbar"]')).not.toBeNull()
-    // Redesigned header: brand title + subtitle + scope pill live inside the
-    // standalone page's top bar (the Plugins-page mount carries none of them).
-    expect(container.querySelector('[class*="topBar"]')).not.toBeNull()
-    expect(screen.getByText('pageSubtitle')).toBeTruthy()
-    expect(screen.getByText('localOnly')).toBeTruthy()
+    // The standalone entry starts with an empty drag-owning inset, not the
+    // former title/back header card. The Plugins-page mount has no inset.
+    const inset = page.firstElementChild as HTMLElement
+    expect(inset.className).toContain('topInset')
+    expect(inset.hasAttribute('data-window-drag')).toBe(true)
+    expect(inset.getAttribute('aria-hidden')).toBe('true')
+    expect(container.querySelector('[class*="topBar"]')).toBeNull()
+    expect(container.querySelector('[class*="backRow"]')).toBeNull()
+    expect(container.querySelector('h1')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'back' })).toBeNull()
+    expect(screen.queryByText('pageSubtitle')).toBeNull()
+    expect(screen.queryByText('localOnly')).toBeNull()
     expect(screen.getByRole('button', { name: 'rangePreset.7' })).toBeTruthy()
-    // The standalone entry — and only it — carries the back control: the Plugins
-    // page entry sits in that page's own chrome, which draws its own crumb back
-    // to the bundle list.
-    fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(goBack).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -276,20 +350,37 @@ describe('rebuild action', () => {
     expect(paths.filter((p) => p === 'usage-panel-plus/api/reset')).toHaveLength(0)
   })
 
-  it('keeps both toolbar actions in one flex item, so a narrow toolbar cannot split them', async () => {
+  it('keeps all four toolbar actions in one track, wearing the shared chip class', async () => {
     stubFetch([])
     render(<UsageStatsSection {...({ t } as UsageStatsSectionProps)} />)
     await settle()
 
     const refresh = screen.getByRole('button', { name: 'refresh' })
+    const exportCsv = screen.getByRole('button', { name: 'export' })
+    const autoRefresh = screen.getByRole('button', { name: 'autoRefresh' })
     const rebuild = screen.getByRole('button', { name: 'rebuild' })
-    // A Tooltip clones its child instead of wrapping it, so each button's own
-    // parent is the pair container. That container is what carries the trailing
-    // auto margin: were the buttons siblings of the wrapping toolbar, a narrow
-    // panel could wrap them apart and strand the rebuild button alone.
+    // InfoTip (like the Tooltip it replaced) clones its child instead of
+    // wrapping it, so each button's own parent is the pair container. That
+    // container is what carries the trailing auto margin: were the buttons
+    // siblings of the wrapping toolbar, a narrow panel could wrap them apart
+    // and strand the rebuild button alone.
     expect(refresh.parentElement).toBe(rebuild.parentElement)
     expect(refresh.parentElement?.className).toContain('actions')
     expect(refresh.parentElement?.parentElement?.className).toContain('toolbar')
+    for (const action of [refresh, exportCsv, autoRefresh, rebuild]) {
+      expect(action.parentElement?.className).toContain('actions')
+      expect(action.className).toContain('actionItem')
+    }
+    // Auto refresh is the one toggle in the track: its on state must ride the
+    // same active-chip class as the selected range, and switching it back off
+    // restores the idle class/aria state.
+    const initial = autoRefresh.getAttribute('aria-pressed')
+    fireEvent.click(autoRefresh)
+    expect(autoRefresh.getAttribute('aria-pressed')).not.toBe(initial)
+    expect(autoRefresh.className.includes('autoToggleOn')).toBe(autoRefresh.getAttribute('aria-pressed') === 'true')
+    fireEvent.click(autoRefresh)
+    expect(autoRefresh.getAttribute('aria-pressed')).toBe(initial)
+    expect(autoRefresh.className.includes('autoToggleOn')).toBe(initial === 'true')
   })
 
   it('holds the in-flight label and stays locked until the rebuild settles', async () => {

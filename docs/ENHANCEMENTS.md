@@ -4,7 +4,7 @@ This document describes what this repository changes relative to
 [upstream `dsh-usage-statistics-panel@0.3.4`](https://github.com/HaoyueQin/dsh-usage-statistics-panel).
 See [NOTICE.md](../NOTICE.md) for the fork and licensing statement.
 
-All changes are covered by the test suite (`459 tests / 39 files`) and were
+All changes are covered by the test suite (`541 tests / 48 files`) and were
 verified against a live DSH instance. A full quality-assurance report is in
 [QA.md](QA.md) (that report predates the standalone rebrand, so its identifiers
 refer to the upstream names).
@@ -178,6 +178,44 @@ ordering, and a 366-day cap.
   positions — at 1440px the toolbar stays 58px tall and the first stat card
   stays at the same y; the 390px popover fits inside the viewport, sits below
   the action buttons and never overlaps them.
+- **0.3.2 — reliability, interaction and export audit release (2026-12-22).**
+  - **DSH 0.3.0-rc.4 compatibility**: the client self-owns a small
+    `useAnchoredPosition` implementation so the removal of that export from
+    `@deepseek-ai/dsh-client-ui-primitives` cannot break the session-stat pill
+    or its dialog. `tests/client-platform-compat.spec.ts` guards the import.
+  - **Top bar and date picker**: the standalone header/back row was removed in
+    favour of a slim drag inset; actions share the range track as ghost chips
+    (2 × 2 at ≤460px). The custom range is now a floating Monday-first month
+    calendar with start/end selection (reverse clicks flip), 366-day limit,
+    focus return, roving tabindex, arrow/Home/End/month navigation, host-clock
+    "today" and an empty draft when "All" exceeds the limit instead of silently
+    offering the last 30 days.
+  - **Hover details**: all chart and top-bar tooltips share one structured
+    layout (title / aligned metrics / colour-swatched breakdown), are rewritten
+    in en / zh / zh-TW, and the portal palette now resolves chart/provider
+    swatch colours and radius. One tooltip is visible page-wide; hover and
+    keyboard focus are held independently with `aria-describedby` on focusable
+    card headings/badges. Oversized tips are capped to the panel∩viewport
+    height and become internally scrollable with a hover bridge.
+  - **Audit hardening**: CSV formula-prefix neutralisation; CSV explicitly
+    declares `granularity`, date-only `day`, `hour` and full `bucket` for
+    hourly exports, formats `lastSeen` in the host timezone, and discloses the
+    200-row session cap with `sessionsReturned/sessionsTotal/
+    sessionsTruncated` plus a `notice` row. Client TTL cache rejects stale
+    out-of-order writes; `/range` validates envelope types (400); `POST /api/meta`
+    supplies the host clock and custom future dates are rejected; trust fence
+    compares explicit `:443` correctly; backfill concurrency is normalized;
+    startup history cycles catch rejections and honour disposal.
+  - **Data consistency**: backfill applies each session as a staged batch with
+    a write-ahead journal, rollback on row-write failure and crash recovery;
+    reset, live records, cursor marks and titles share one FIFO write barrier
+    with synchronous wipe-time watermark capture and atomic seen/frontier
+    commits; already-seen quiet external logs are tail-folded via persisted
+    event frontiers (including legacy seen-without-frontier reconciliation),
+    with a per-store scan lock across HMR reloads and single-flight
+    boot/catch-up cycles.
+  - **Verification**: `tsc --noEmit` 0; **541 tests / 48 files**; live design
+    verification **58/58** plus a 7-check tall-tooltip/hourly-CSV probe.
 - **Performance**: `tsdown` resolves dependencies via `module` before `main`,
   so lucide-react tree-shakes from ~1500 icons to the nine actually imported
   (`client.js` 750 KB → ~207 KB). `colorForModel` uses a memoized Map, heavy
@@ -212,7 +250,7 @@ ordering, and a 366-day cap.
 - `pnpm install --frozen-lockfile` (with `unrun` pinned as a devDependency;
   `prepare` was removed so an install does not trigger a build on Node 20)
 - `pnpm typecheck` → 0 errors (`strict` + `noUncheckedIndexedAccess`)
-- `pnpm test` → 459 tests / 39 files
+- `pnpm test` → 541 tests / 48 files
 - Build reproduces `lib/index.js`, `lib/client.js`, `lib/client-registry.js`
 - Live API probes across all presets; independent store-vs-API reconciliation
   reports zero difference on totals, models, and daily buckets

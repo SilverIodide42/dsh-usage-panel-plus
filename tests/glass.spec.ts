@@ -44,15 +44,6 @@ function fakeCtx(): { ctx: Context; disposers: Array<() => void> } {
       entries: () => [],
       subscribe: () => () => {},
     },
-    // `apply` also reads the layout service for the panel's back control; no
-    // panel moves in this spec, so a stationary stub is enough.
-    layout: {
-      panelInfo: {
-        getSnapshot: () => ({ activePanelId: null }),
-        subscribe: () => () => {},
-      },
-      selectPanel: () => {},
-    },
   } as unknown as Context
   return { ctx, disposers }
 }

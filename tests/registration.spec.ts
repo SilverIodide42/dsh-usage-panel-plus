@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply, BUNDLE_NAME, PANEL_ID } from '../src/client/index.tsx'
+import { apply, BUNDLE_NAME, inject, PANEL_ID } from '../src/client/index.tsx'
 import type { Context, UsageSlotEntrySpec } from '../src/context-types.ts'
 
 /** The dock ledger both host lines are faked through: the split host shows the
@@ -52,15 +52,6 @@ function fakeCtx(dockIds: string[] = SPLIT_DOCK): {
         dockListeners.add(listener)
         return () => { dockListeners.delete(listener) }
       },
-    },
-    // The back control's history source; this spec is about the registration
-    // surface, so the panel never moves here.
-    layout: {
-      panelInfo: {
-        getSnapshot: () => ({ activePanelId: null }),
-        subscribe: () => () => {},
-      },
-      selectPanel: () => {},
     },
   } as unknown as Context
   return {
@@ -100,6 +91,15 @@ describe('client registration surface', () => {
     // The row addresses the panel by the same key the main slot declares.
     expect(main!.key).toBe(PANEL_ID)
     expect(row!.id).toBe(PANEL_ID)
+  })
+
+  it('registers the main panel without a back action or a layout dependency', () => {
+    const { ctx, recorded } = fakeCtx()
+    apply(ctx)
+    const main = recorded.find((r) => r.name === 'main')
+    expect(main).toBeDefined()
+    expect(main!.inject).toBeUndefined()
+    expect(inject).toEqual(['slots', 'locale'])
   })
 
   it('keys the Plugins-page entry by the package name, not a copied literal', () => {

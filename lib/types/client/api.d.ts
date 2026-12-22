@@ -11,7 +11,7 @@
  * prefix-stripping proxy; the host's own route key stays absolute
  * (`/usage-panel-plus/api` in src/routes.ts), because only the browser half is relative.
  */
-import type { BackfillStatus, UsageStatsRange, UsageStatsRequest } from '../wire.ts';
+import type { BackfillStatus, UsageClock, UsageStatsRange, UsageStatsRequest } from '../wire.ts';
 /** One wire failure. */
 export declare class UsageApiError extends Error {
     readonly code: string;
@@ -19,6 +19,11 @@ export declare class UsageApiError extends Error {
 }
 /** Aggregate the usage panel renders for one range. */
 export declare function fetchRange(req: UsageStatsRequest): Promise<UsageStatsRange>;
+/** Host-local calendar/tz facts. Used so the calendar, heatmap window and
+ *  CSV timestamps follow the host's day keys even when the browser's own
+ *  timezone differs. Callers fall back to the browser clock if an older host
+ *  does not expose /meta yet. */
+export declare function fetchMeta(): Promise<UsageClock>;
 /** How long one range response stays reusable. Long enough that switching a
  *  range back and forth (or the heatmap window riding a re-render) does not
  *  re-run the aggregation, short enough that a live session's newest calls

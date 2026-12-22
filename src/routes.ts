@@ -17,8 +17,8 @@ import type { UsageDayRow, UsageHourRow } from './store.ts'
 import { UsageCollector } from './collector.ts'
 import { aggregateSamples, aggregateSessionRows } from './query.ts'
 import type { Granularity, UsageSample } from './query.ts'
-import { daysInRange, shiftDayKey } from './shared.ts'
-import type { BackfillStatus, RangeComparison, UsageStatsRange, UsageStatsRequest } from './wire.ts'
+import { dayKey, daysInRange, shiftDayKey } from './shared.ts'
+import type { BackfillStatus, RangeComparison, UsageClock, UsageStatsRange, UsageStatsRequest } from './wire.ts'
 import { MAX_SESSIONS_IN_RESPONSE, UsageError, readJsonBody, writeError, writeJson } from './wire.ts'
 import { createTrustFence, type TrustFence, type TrustInputs } from './trust-fence.ts'
 
@@ -54,6 +54,30 @@ function parseDayKey(value: string): { y: number; m: number; d: number } | null 
 /** Longest custom span accepted (one leap year) — bounds the daily series
  *  size and the response body against a misbehaving trusted client. */
 const MAX_CUSTOM_SPAN_DAYS = 366
+
+/** Validate the /range request envelope before it reaches range resolution.
+ *  An empty/null body or non-string from/to used to produce a 500 or be
+ *  coerced by RegExp.exec; reject it as a 400 uniformly instead. */
+export function parseRangeRequest(raw: unknown): UsageStatsRequest {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new UsageError(400, 'usage stats: request body must be a JSON object')
+  }
+  const body = raw as Record<string, unknown>
+  if (typeof body.range !== 'string') {
+    throw new UsageError(400, 'usage stats: range must be a string')
+  }
+  if (body.from !== undefined && typeof body.from !== 'string') {
+    throw new UsageError(400, 'usage stats: custom from must be a string')
+  }
+  if (body.to !== undefined && typeof body.to !== 'string') {
+    throw new UsageError(400, 'usage stats: custom to must be a string')
+  }
+  return {
+    range: body.range,
+    ...(body.from !== undefined ? { from: body.from } : {}),
+    ...(body.to !== undefined ? { to: body.to } : {}),
+  }
+}
 
 /** Resolve a request's [from, to] into inclusive local day keys.
  *
@@ -116,6 +140,13 @@ export function resolveRange(
       if (spanDays > MAX_CUSTOM_SPAN_DAYS) {
         throw new UsageError(400, `usage stats: custom range spans more than ${MAX_CUSTOM_SPAN_DAYS} days`)
       }
+      const today = day(toDate)
+      if (req.from > today) {
+        throw new UsageError(400, 'usage stats: custom from must not be in the future')
+      }
+      if (req.to > today) {
+        throw new UsageError(400, 'usage stats: custom to must not be in the future')
+      }
       return { from: req.from, to: req.to }
     }
     default: {
@@ -131,6 +162,24 @@ export function resolveRange(
  *  per hour, everything else (including custom) per day. */
 export function granularityOf(range: string | undefined): Granularity {
   return range === 'today' || range === '3' ? 'hour' : 'day'
+}
+
+/** The host's local calendar/tz facts. Persisted day keys come from the
+ *  host's local Date, so the browser must not derive "today" from its own
+ *  timezone when the two differ (remote access / wrong browser tz). */
+export function hostClock(now: Date = new Date()): UsageClock {
+  let timeZone = ''
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  } catch {
+    timeZone = ''
+  }
+  return {
+    today: dayKey(now.getTime()),
+    timeZone,
+    utcOffsetMinutes: -now.getTimezoneOffset(),
+    now: now.getTime(),
+  }
 }
 
 /** Turn the model-keyed rows of the selected granularity into the shared
@@ -240,13 +289,17 @@ export function buildUsageRoute(ctx: Context, deps: RoutesDeps): UsageWebRoute {
     const method = req.method ?? 'GET'
     try {
       if (method === 'POST' && path === '/usage-panel-plus/api/range') {
-        const body = (await readJsonBody(req)) as Partial<UsageStatsRequest>
+        const body = parseRangeRequest(await readJsonBody(req))
         // 'all' starts at the store's own earliest day; every other preset
         // computes its window from today and ignores this read.
         const firstDay = body.range === 'all' ? await deps.store.firstDay() : null
-        const { from, to } = resolveRange(body as UsageStatsRequest, new Date(), firstDay)
+        const { from, to } = resolveRange(body, new Date(), firstDay)
         const stats = await aggregateRange(deps.store, from, to, granularityOf(body.range))
         writeJson(res, { ok: true, value: stats })
+        return
+      }
+      if (method === 'POST' && path === '/usage-panel-plus/api/meta') {
+        writeJson(res, { ok: true, value: hostClock() })
         return
       }
       if (method === 'POST' && path === '/usage-panel-plus/api/status') {

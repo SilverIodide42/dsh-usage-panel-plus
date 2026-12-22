@@ -57,6 +57,9 @@ export interface CollectorOptions {
      *  their logs go quiet. Default 120 s. */
     quietMs?: number;
 }
+/** Bound configured backfill workers to a finite integer >= 1. A zero/NaN
+ *  value used to start no workers while still marking the pass complete. */
+export declare function normalizeBackfillConcurrency(value: number | undefined): number;
 export interface CollectorStatus {
     running: boolean;
     total: number;
@@ -125,6 +128,7 @@ export declare class UsageCollector {
     /** session id -> log mtime (epoch ms), rebuilt once per backfill pass. Only
      *  consulted for sessions this process is NOT live-attached to. */
     private logMtimes;
+    private logSizes;
     /** One fold bucket per live session id: (turn, step) dedupe keys are
      *  session-scoped, so concurrent sessions never collide. */
     private folds;
@@ -141,6 +145,9 @@ export declare class UsageCollector {
      *  Value = the first observed seq (-1 sentinel when unknown). */
     private liveMarkBuffer;
     private liveMarkFlushScheduled;
+    /** In-memory frontier mirror for test doubles that predate the persistent
+     *  store hooks; the real UsageStore persists them in its cursor. */
+    private frontierFallback;
     constructor(ctx: Context, store: UsageStore, options?: CollectorOptions);
     /** Extract a stable session id from a callback's session argument. */
     private static sessionIdOf;
@@ -165,6 +172,11 @@ export declare class UsageCollector {
      *  log, and it lets this process tell "another DSH instance is still writing
      *  this session" from "this log is complete". */
     private refreshLogMtimes;
+    private logStat;
+    /** Cheap pre-check for a quiet session already in the seen set. Missing
+     *  metadata (in-memory test persistence) reads the log to find out; real
+     *  logs use the list snapshot's eventCount or their stat stamp. */
+    private logAdvancedSince;
     /** True when another DSH process is plausibly still appending to this
      *  session's log. An unmeasured log is NOT deferred: unknown means "fold it",
      *  which matches a single-instance install and keeps first-boot behaviour. */
@@ -183,6 +195,12 @@ export declare class UsageCollector {
      *  contract: a missing hook (older/test stores) is a no-op, a rejected
      *  write is counted instead of escaping. */
     private callStore;
+    private readFoldedEventFrontiers;
+    private markFoldedEventFrontiers;
+    private applyStagedSamples;
+    /** FIFO per-store scan lock. Returns null when the signal aborted before
+     *  this scan could start; otherwise the caller must invoke release(). */
+    private acquireScanLock;
     /** Record one session's display title through the optional store hook. */
     private recordSessionTitle;
     /** Advance the session table's replay cursor, tolerating a store double
@@ -191,6 +209,17 @@ export declare class UsageCollector {
     /** Claim the session dimension complete, tolerating a store double that
      *  predates it (the flag then stays off and the upgrade retries). */
     private markSessionsReadySafely;
+    private sessionsSeenSafely;
+    /** Fold a complete external log for tail work. Inherited (fork-copied)
+     *  events never emit samples, but their route markers are still observed so
+     *  a child's appended route-less chunk keeps the right attribution. */
+    private foldLogForTail;
+    /** Legacy seen session without a persisted frontier: old versions never
+     *  recorded where they stopped folding, so infer the already counted prefix
+     *  by matching the session table's totals against cumulative full-log fold
+     *  totals. A strict prefix match emits exactly the missing suffix; full
+     *  match/unknown shape only establishes a baseline (never guesses rows). */
+    private reconcileLegacyTail;
     /** Attach the live listeners (call once from apply). */
     start(): void;
     /**

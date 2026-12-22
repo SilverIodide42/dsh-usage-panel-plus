@@ -125,4 +125,16 @@ describe('createTrustFence bind address and live inputs', () => {
     // under http, so an http Origin on that authority is a different one.
     expect(fence.isTrusted(reqOf({ host: '127.0.0.1:443', origin: 'http://127.0.0.1' }))).toBe(false)
   })
+
+  it('keeps an explicit default-port trustedHosts entry exact under https', () => {
+    // URL parsing strips :443 under https, which used to make the entry look
+    // port-less and admit any port on that hostname.
+    const fence = createTrustFence(() => ({ trustedHosts: ['secure.example.com:443'], protocol: 'https:' }))
+    expect(fence.isTrusted(reqOf({ host: 'secure.example.com' }))).toBe(true)
+    expect(fence.isTrusted(reqOf({ host: 'secure.example.com:443' }))).toBe(true)
+    expect(fence.isTrusted(reqOf({ host: 'secure.example.com:8443' }))).toBe(false)
+    // Port-less entries still match any port.
+    const portless = createTrustFence(() => ({ trustedHosts: ['secure.example.com'], protocol: 'https:' }))
+    expect(portless.isTrusted(reqOf({ host: 'secure.example.com:8443' }))).toBe(true)
+  })
 })

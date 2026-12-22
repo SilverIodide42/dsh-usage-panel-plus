@@ -28,11 +28,8 @@ export declare const PANEL_ID = "usage-panel-plus";
 /** The typed translator seat the framework injects for this namespace. */
 export type UsageStatsTranslator = TranslateNS<typeof LOCALE_NS>;
 export type UsageStatsSectionProps = UsagePluginConfigOwnerProps & PropsLocale<typeof LOCALE_NS>;
-/** The main-panel share: the locale seat plus the back control's action. */
-export type UsageStatsPanelPageProps = PropsLocale<typeof LOCALE_NS> & {
-    /** Return to whatever the reader was looking at before this panel. */
-    goBack: () => void;
-};
+/** The main-panel share: the locale seat. */
+export type UsageStatsPanelPageProps = PropsLocale<typeof LOCALE_NS>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {
     interface LocaleNamespaceMap {
         'usagePanelPlus': UsageStatsKey;
@@ -43,11 +40,9 @@ export declare const inject: string[];
  *  icon, and the crumb, so this is the bare panel. */
 export declare function UsageStatsSection(props: UsageStatsSectionProps): JSX.Element;
 /** The panel as a standalone main panel, wrapped in the same 960px content
- *  column the Plugins page gives it so both entries look identical.
- *
- *  Only this entry carries the back control. The Plugins page entry sits in
- *  the page's own chrome, which already draws a crumb back to the bundle list,
- *  so a second control there would be noise rather than help. */
+ *  column the Plugins page gives it. The top inset is its own empty row so
+ *  the strip above the content keeps owning the window-drag region instead
+ *  of living on the scrolling container. */
 export declare function UsageStatsPanelPage(props: UsageStatsPanelPageProps): JSX.Element;
 /** The sidebar row's glyph; the sidebar owns the button, the label, and the
  *  selected state around it. */

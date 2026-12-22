@@ -175,15 +175,17 @@ describe('session usage section', () => {
     expect(rate!.textContent).toBe('40.0%')
     expect(rate!.getAttribute('aria-label')).toContain('40.0%')
     expect(rate!.querySelector('svg')).not.toBeNull()
+    expect(rate!.getAttribute('title')).toBe('Cache hit rate for this conversation: 40.0% (4,000 cached tokens, 6,000 uncached tokens).')
     // Requests, turns and the last-seen day ride the same row.
     expect(first.textContent).toContain('Requests 10')
     expect(first.textContent).toContain('4 turns')
     expect(first.textContent).toContain(`Last active ${shortDate(DAY_TWO)}`)
 
-    // No title: the short session id stands in, and the full id is the tooltip.
+    // No title: the short session id stands in; the hover label gives the
+    // full conversation id in words rather than a bare opaque string.
     const untitled = rows[1]!
     expect(untitled.textContent).toContain(shortSessionId('session-bbbb2222cccc'))
-    expect(untitled.getAttribute('title')).toBe('session-bbbb2222cccc')
+    expect(untitled.getAttribute('title')).toBe('Conversation ID: session-bbbb2222cccc')
 
     // No sample in range: the em dash, never NaN/Invalid Date.
     expect(rows[2]!.textContent).toContain('Last active —')

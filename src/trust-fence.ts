@@ -70,8 +70,12 @@ function parseAuthority(authority: string, scheme: 'http:' | 'https:' = 'http:')
  * still count as explicit), never from the raw string.
  */
 function canonicalAuthority(entry: string, entryUrl: URL): string {
-  // An authority that parsed under http cannot fail under https.
-  const port = entryUrl.port !== '' ? entryUrl.port : new URL(`https://${entry}`).port
+  // A port that equals the scheme's default is stripped by URL, so inspect
+  // both special schemes: `secure.example:443` loses :443 under https but
+  // keeps it under http, which is how an explicit port is told from none.
+  const port = entryUrl.port !== ''
+    ? entryUrl.port
+    : parseAuthority(entry, 'http:')?.port || parseAuthority(entry, 'https:')?.port || ''
   return port === '' ? entryUrl.hostname : `${entryUrl.hostname}:${port}`
 }
 

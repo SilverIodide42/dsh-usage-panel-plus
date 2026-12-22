@@ -22,6 +22,10 @@ export interface ChartTipProps {
     gap?: number;
     /** Distance kept from the panel edges. */
     margin?: number;
+    /** Optional id so the trigger can reference the portal via aria-describedby. */
+    id?: string;
+    /** Owner's closer, used when a scrollable tip is left by the pointer. */
+    onRequestClose?: () => void;
 }
 /** The tip renders only while an anchor is set; null hides it entirely. */
-export declare function ChartTip({ anchor, panelRef, children, gap, margin }: ChartTipProps): import("react").ReactPortal;
+export declare function ChartTip({ anchor, panelRef, children, gap, margin, id, onRequestClose }: ChartTipProps): import("react").ReactPortal;

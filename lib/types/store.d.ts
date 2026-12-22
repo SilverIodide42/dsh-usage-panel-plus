@@ -79,6 +79,26 @@ export interface UsageSessionMetaRow {
     title: string;
     updatedAt: number;
 }
+/** How far one external session log has been folded into the day/hour tables
+ *  (and, on a fresh pass, the session table). `count` is the inspected event
+ *  array length; `lastSeq` the highest event seq seen. Optional stat fields
+ *  let an unchanged quiet log skip a full read on later catch-up ticks. */
+export interface FoldedEventFrontier {
+    count: number;
+    lastSeq: number;
+    mtimeMs?: number;
+    size?: number;
+}
+/** One write-ahead journal row for an in-flight backfill batch. `snapshot`
+ *  is JSON: affected keys with their pre-write row values (or null). */
+export declare const usageJournalRowSchema: z.ZodObject<{
+    key: z.ZodString;
+    session: z.ZodString;
+    target: z.ZodString;
+    snapshot: z.ZodString;
+}, z.core.$strip>;
+export type UsageJournalRow = z.infer<typeof usageJournalRowSchema>;
+type BackfillTarget = 'all' | 'hours' | 'sessions';
 export declare const usageSessionRowSchema: z.ZodObject<{
     session: z.ZodString;
     day: z.ZodString;
@@ -125,6 +145,12 @@ export declare const usageHistoryDomain: {
             sessionsLiveFirstSeq: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
             sessionsReady: z.ZodOptional<z.ZodBoolean>;
             sessionsCoverage: z.ZodOptional<z.ZodNumber>;
+            foldedEventFrontiers: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
+                count: z.ZodNumber;
+                lastSeq: z.ZodNumber;
+                mtimeMs: z.ZodOptional<z.ZodNumber>;
+                size: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>>;
             legacyImported: z.ZodOptional<z.ZodBoolean>;
         }, z.core.$strip>;
         initial: {
@@ -139,6 +165,12 @@ export declare const usageHistoryDomain: {
         hours: import("@deepseek-ai/dsh-storage-domain").DomainTableSpec<string, UsageHourRow>;
         sessions: import("@deepseek-ai/dsh-storage-domain").DomainTableSpec<string, UsageSessionRow>;
         session_meta: import("@deepseek-ai/dsh-storage-domain").DomainTableSpec<string, UsageSessionMetaRow>;
+        journal: import("@deepseek-ai/dsh-storage-domain").DomainTableSpec<string, {
+            key: string;
+            session: string;
+            target: string;
+            snapshot: string;
+        }>;
     };
 };
 /** key: `day|provider|model`. */
@@ -156,6 +188,7 @@ export declare class UsageStore {
     private hourTable;
     private sessionTable;
     private sessionMetaTable;
+    private journalTable;
     private domainHandle;
     private ready;
     /** Set when the domain could not be opened (already-open race, corrupted
@@ -237,7 +270,10 @@ export declare class UsageStore {
     /** Persist session ids as replayed (merges into the cursor). Calls are
      *  serialized through {@link markChain} so concurrent workers never lose
      *  each other's ids in a get→set interleaving. */
-    markSeenSessions(ids: Iterable<string>): Promise<void>;
+    markSeenSessions(ids: Iterable<string>, frontiers?: Iterable<readonly [string, FoldedEventFrontier]>, options?: {
+        hours?: boolean;
+        sessions?: boolean;
+    }): Promise<void>;
     /** Record the first LIVE-observed seq per session (merges; the EARLIEST
      *  boundary wins — it is the safe partition point for prefix replays).
      *  Serialized through {@link markChain} like every other global rewrite. */
@@ -278,6 +314,10 @@ export declare class UsageStore {
     /** The coverage-rule version the session tables were built under (0 for a
      *  store predating the marker). */
     sessionsCoverage(): Promise<number>;
+    /** Last cleanly folded event-log frontier per external session. */
+    foldedEventFrontiers(): Promise<Map<string, FoldedEventFrontier>>;
+    /** Commit a tail fold's new frontier (and release its write-ahead journal). */
+    markFoldedEventFrontiers(entries: Iterable<readonly [string, FoldedEventFrontier]>): Promise<void>;
     /** Drop the session dimension's rows and cursors so the next sessions pass
      *  replays every persisted log from scratch under the current rules.
      *
@@ -303,12 +343,42 @@ export declare class UsageStore {
      *  usable watermark carry the -1 sentinel (replay nothing — never risk a
      *  duplicate). */
     reset(boundaries?: ReadonlyMap<string, number>): Promise<void>;
+    /** Like reset(), but capture the live-session watermarks SYNCHRONOUSLY at
+     *  call time (the caller awaits readyPromise first), before this reset is
+     *  enqueued on the write barrier. Records already in flight are ahead of the
+     *  reset in the FIFO barrier and below these watermarks → wiped and rebuilt
+     *  by the rescan. Records for events arriving after this synchronous capture
+     *  are enqueued BEHIND the reset and at/above the watermarks → they apply
+     *  after the wipe and stay live-owned. This is why the callback must be
+     *  synchronous: any await here would let an event commit its seq into the
+     *  handle before capture while its record queues after the reset (double
+     *  count). */
+    resetWithBoundaries(buildBoundaries: (previous: ReadonlyMap<string, number>) => ReadonlyMap<string, number>): Promise<void>;
+    private resetLocked;
     /** Opens the domain (lazily awaited by every operation). */
     readyPromise(): Promise<void>;
     private requireTable;
     private requireHourTable;
     private requireSessionTable;
     private requireSessionMetaTable;
+    /** Remove the journal rows whose batch a committed cursor mark just made
+     *  durable. A failure here leaves them for open-time cleanup. */
+    private deleteJournalEntries;
+    /** Delete every journal-shaped row (test harnesses sometimes alias every
+     *  table name onto the day table; ordinary day rows must be left alone). */
+    private clearJournal;
+    /** Whether a journal row's batch is already committed according to the
+     *  cursor that survived a crash. New sessions commit via their seen set; a
+     *  tail fold commits via the expected per-session event frontier. */
+    private journalCommitted;
+    /** Corrupt/torn journal snapshots are fail-closed: without the baseline we
+     *  cannot safely roll back or take a new baseline over partial rows. */
+    private parseJournalSnapshot;
+    /** Put/delete exactly the rows a pending batch touched back to its baseline. */
+    private restoreSnapshot;
+    /** Startup recovery: roll back every uncommitted backfill batch and drop
+     *  journal rows for batches whose cursor commit already landed. */
+    private recoverPendingJournal;
     /** Fold one atomic usage sample (a completed call or a turn marker) into
      *  the day's row, and into the matching hour row when the sample carries an
      *  hour key. Turn markers carry no model attribution (reasonix records them
@@ -323,20 +393,34 @@ export declare class UsageStore {
      *  a day row that lands while its hour row fails only shortens the hourly
      *  view, which is derived data. */
     record(sample: UsageSample): Promise<void>;
+    private recordDayUnlocked;
     /** Fold a sample into the HOUR table only. The upgrade pass uses this: the
      *  day cursors are already advanced, so replaying through `record()` would
      *  double every day row. */
     recordHours(sample: UsageSample): Promise<void>;
+    private recordHourUnlocked;
     /** Fold a sample into the SESSION table only. The session-dimension upgrade
      *  pass uses this: the older cursors are already advanced, so replaying
      *  through `record()` would double the day and hour rows. */
     recordSession(sample: UsageSample): Promise<void>;
+    private recordSessionUnlocked;
     /** Upsert one session's display title (the `session/title` event value).
      *  An unchanged title is a no-op so automatic re-titling does not rewrite
      *  the row on every observation. */
     recordSessionTitle(session: string, title: string): Promise<void>;
+    /** Apply one session's staged backfill samples under the process-wide write
+     *  barrier with a write-ahead baseline snapshot. If any row write fails the
+     *  affected rows are restored to their exact pre-batch values, so a retry
+     *  never replays a partial batch. The journal row stays until the caller's
+     *  cursor commit lands (markSeenSessions / markFoldedEventFrontiers); a
+     *  crash before that commit is rolled back by initialize() on next open. */
+    applySessionSamples(session: string, samples: readonly UsageSample[], target: BackfillTarget, expectedFrontier?: FoldedEventFrontier): Promise<void>;
     /** Every known session title, keyed by session id. */
     sessionTitles(): Promise<Map<string, string>>;
+    /** All current session-table rows for one session (legacy-tail migration
+     *  compares their totals with a full-log fold to infer the already folded
+     *  prefix when an old store has a seen id but no event frontier). */
+    sessionRowsForSession(session: string): Promise<UsageSessionRow[]>;
     /** The row identity a sample lands on: turn markers use the synthetic
      *  (turns) model, unlabelled calls the (unknown) one. */
     private targetsOf;
@@ -344,6 +428,11 @@ export declare class UsageStore {
      *  returned promise still rejects with the caller's own error; the stored
      *  tail never rejects, so one failed write cannot wedge the chain. */
     private serializeRow;
+    /** One process-wide FIFO write barrier for row batches, cursor marks and
+     *  resets. The storage backend has no multi-row transaction: without this
+     *  barrier a reset's wipe could interleave with live record() calls (or two
+     *  cursor writers could lose one another's updates). */
+    private serializeWrite;
     private recordInto;
     /** All rows whose day intersects [from, to] (inclusive). */
     rangeRows(from: string, to: string): Promise<UsageDayRow[]>;
@@ -365,3 +454,4 @@ export declare class UsageStore {
     /** Total row count (diagnostics / tests). */
     count(): Promise<number>;
 }
+export {};

@@ -4,7 +4,7 @@
  * wiring against an in-memory store.
  */
 import { describe, expect, it } from 'vitest'
-import { resolveRange, buildUsageRoute } from '../src/routes.ts'
+import { parseRangeRequest, resolveRange, buildUsageRoute, hostClock } from '../src/routes.ts'
 
 function fixedNow(): Date {
   return new Date(2026, 7, 20, 15, 0, 0) // 2026-08-20 local
@@ -86,6 +86,46 @@ describe('resolveRange', () => {
   it('unknown/empty range defaults to the last 7 days', () => {
     expect(resolveRange({ range: '' }, now).from).toBe('2026-08-14')
     expect(resolveRange({ range: '365' }, now).from).toBe('2026-08-14')
+  })
+
+  it('custom range rejects host-side future dates but accepts today exactly', () => {
+    expect(() => resolveRange({ range: 'custom', from: '2026-08-01', to: '2026-08-21' }, now)).toThrow(/to must not be in the future/)
+    expect(() => resolveRange({ range: 'custom', from: '2026-08-21', to: '2026-08-21' }, now)).toThrow(/from must not be in the future/)
+    expect(resolveRange({ range: 'custom', from: '2026-08-20', to: '2026-08-20' }, now)).toEqual({ from: '2026-08-20', to: '2026-08-20' })
+  })
+
+  it('hostClock exposes the host-local today, offset and timezone for the browser', () => {
+    const clock = hostClock(now)
+    expect(clock.today).toBe('2026-08-20')
+    expect(clock.now).toBe(now.getTime())
+    expect(clock.utcOffsetMinutes).toBe(-now.getTimezoneOffset())
+    expect(typeof clock.timeZone).toBe('string')
+  })
+})
+
+describe('POST /usage-panel-plus/api/meta', () => {
+  it('returns the host clock without touching the store', async () => {
+    let touched = 0
+    const route = buildUsageRoute({} as never, {
+      store: new Proxy({}, { get() { touched++; return () => { throw new Error('unused') } } }),
+      collector: { running: false, status: { running: false, done: 0, total: 0 } },
+      trust: () => ({ trustedHosts: [] }),
+      isRebuilding: () => false,
+      resetAndRescan: async () => { touched++ },
+    } as unknown as Parameters<typeof buildUsageRoute>[1])
+    let text = ''
+    const res = {
+      writeHead() { return res },
+      end(payload: string) { text = payload },
+    }
+    await route.handler({ url: '/usage-panel-plus/api/meta', method: 'POST', headers: { host: '127.0.0.1:8090' } } as never, res as never)
+    const body = JSON.parse(text) as { ok: boolean; value: { today: string; timeZone: string; utcOffsetMinutes: number; now: number } }
+    expect(body.ok).toBe(true)
+    expect(body.value.today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(body.value.today).toBe(hostClock().today)
+    expect(Number.isFinite(body.value.utcOffsetMinutes)).toBe(true)
+    expect(Number.isFinite(body.value.now)).toBe(true)
+    expect(touched).toBe(0)
   })
 })
 
@@ -333,6 +373,47 @@ describe('POST /usage-panel-plus/api/reset', () => {
     await route.handler(req, res)
     expect(res.jsonStatus).toBe(403)
     expect(mock.calls.rescans).toBe(0)
+  })
+})
+
+describe('POST /usage-panel-plus/api/range request validation', () => {
+  function mockRes(): UsageHttpResponse & { bodyText: string; jsonStatus?: number } {
+    const res = {
+      statusCode: undefined as number | undefined,
+      jsonStatus: undefined as number | undefined,
+      bodyText: '',
+      writeHead(status: number) { res.jsonStatus = status; return res },
+      end(payload: string) { res.bodyText = payload },
+    }
+    return res as unknown as UsageHttpResponse & { bodyText: string; jsonStatus?: number }
+  }
+  function bodyReq(raw: string): UsageHttpRequest {
+    return {
+      url: '/usage-panel-plus/api/range', method: 'POST', headers: { host: '127.0.0.1:8090' },
+      async *[Symbol.asyncIterator]() { yield raw },
+    } as unknown as UsageHttpRequest
+  }
+  const route = (): ReturnType<typeof buildUsageRoute> => buildUsageRoute({} as never, {
+    store: { firstDay: async () => null }, collector: { running: false, status: {} },
+    trust: () => ({ trustedHosts: [] }), isRebuilding: () => false, resetAndRescan: async () => {},
+  } as unknown as Parameters<typeof buildUsageRoute>[1])
+
+  it('accepts only object bodies with string range/from/to fields', () => {
+    expect(parseRangeRequest({ range: '7' })).toEqual({ range: '7' })
+    expect(parseRangeRequest({ range: 'custom', from: '2026-01-01', to: '2026-01-02' })).toEqual({ range: 'custom', from: '2026-01-01', to: '2026-01-02' })
+    for (const bad of [undefined, null, [], '7', 42, {}, { range: 7 }, { range: 'custom', from: ['2026-01-01'], to: '2026-01-02' }, { range: 'custom', from: '2026-01-01', to: null }]) {
+      expect(() => parseRangeRequest(bad), JSON.stringify(bad)).toThrow(/usage stats:/)
+    }
+  })
+
+  it('answers malformed envelopes with 400 instead of 500 or silent defaults', async () => {
+    const { handler } = route()
+    for (const raw of ['', 'null', '[]', '"7"', '{"range":5}', '{"range":"custom","from":["2026-01-01"],"to":"2026-01-02"}']) {
+      const res = mockRes()
+      await handler(bodyReq(raw), res)
+      expect(res.jsonStatus, raw).toBe(400)
+      expect(JSON.parse(res.bodyText).ok, raw).toBe(false)
+    }
   })
 })
 

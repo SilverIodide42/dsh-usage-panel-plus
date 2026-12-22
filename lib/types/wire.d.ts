@@ -133,6 +133,21 @@ export interface UsageStatsRange extends UsageStatsAggregate {
 /** Response cap for the per-session list. The session dimension is a
  *  drill-down, not a bulk export; the count stays exact. */
 export declare const MAX_SESSIONS_IN_RESPONSE = 200;
+/** The host's clock/timezone contract for the browser panel. Every persisted
+ *  day/hour key is a HOST-local calendar key, so calendar "today", the
+ *  heatmap window, CSV timestamps and session date labels all follow this
+ *  clock instead of the browser's own timezone. */
+export interface UsageClock {
+    /** Host-local calendar day key, "YYYY-MM-DD". */
+    today: string;
+    /** IANA zone name when the runtime resolves one (e.g. Asia/Shanghai). */
+    timeZone: string;
+    /** Host UTC offset in minutes at `now` (east of UTC positive); fallback
+     *  when an IANA zone is unavailable. */
+    utcOffsetMinutes: number;
+    /** Host epoch milliseconds when the clock was sampled. */
+    now: number;
+}
 /** The usage statistics panel aggregate request. */
 export interface UsageStatsRequest {
     /** "today" | "3" | "7" | "14" | "30" | "90" | "all" | "custom".

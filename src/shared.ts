@@ -9,7 +9,7 @@
 /** Local calendar day key, e.g. "2026-08-02" (no UTC shift). */
 export function dayKey(ts: number): string {
   const d = new Date(ts)
-  const y = d.getFullYear()
+  const y = String(d.getFullYear()).padStart(4, '0')
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
@@ -29,7 +29,7 @@ export function daysInRange(from: string, to: string): string[] {
   const end = new Date(`${to}T00:00:00`)
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return out
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const y = d.getFullYear()
+    const y = String(d.getFullYear()).padStart(4, '0')
     const m = String(d.getMonth() + 1).padStart(2, '0')
     const day = String(d.getDate()).padStart(2, '0')
     out.push(`${y}-${m}-${day}`)

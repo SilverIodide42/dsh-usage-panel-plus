@@ -14,7 +14,7 @@ import type { UsageWebRoute } from './context-types.ts';
 import { UsageStore } from './store.ts';
 import { UsageCollector } from './collector.ts';
 import type { Granularity } from './query.ts';
-import type { BackfillStatus, UsageStatsRange, UsageStatsRequest } from './wire.ts';
+import type { BackfillStatus, UsageClock, UsageStatsRange, UsageStatsRequest } from './wire.ts';
 import { type TrustInputs } from './trust-fence.ts';
 export interface RoutesDeps {
     store: UsageStore;
@@ -32,6 +32,10 @@ export interface RoutesDeps {
      *  rebuild). */
     resetAndRescan: () => Promise<void>;
 }
+/** Validate the /range request envelope before it reaches range resolution.
+ *  An empty/null body or non-string from/to used to produce a 500 or be
+ *  coerced by RegExp.exec; reject it as a 400 uniformly instead. */
+export declare function parseRangeRequest(raw: unknown): UsageStatsRequest;
 /** Resolve a request's [from, to] into inclusive local day keys.
  *
  *  `range: 'all'` is the one preset whose start is NOT computed from today: the
@@ -46,6 +50,10 @@ export declare function resolveRange(req: UsageStatsRequest, now?: Date, firstDa
 /** The trend granularity a range preset asks for: the two short presets read
  *  per hour, everything else (including custom) per day. */
 export declare function granularityOf(range: string | undefined): Granularity;
+/** The host's local calendar/tz facts. Persisted day keys come from the
+ *  host's local Date, so the browser must not derive "today" from its own
+ *  timezone when the two differ (remote access / wrong browser tz). */
+export declare function hostClock(now?: Date): UsageClock;
 /** Build the aggregate for a range from the store rows: the model-keyed
  *  bucket aggregate composed with the session dimension and the comparison
  *  window. Session rows are keyed by DAY, so the session split is always the

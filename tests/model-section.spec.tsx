@@ -141,6 +141,9 @@ describe('model usage section', () => {
       .map((el) => el.textContent ?? '')
     expect(rates.length).toBeGreaterThan(0)
     for (const text of rates) expect(text).toBe('hitRateNone')
+    for (const el of section.querySelectorAll('span[class*="modelHitRate"]')) {
+      expect(el.getAttribute('title')).toBe('hitRateUnavailable')
+    }
   })
 
   it('renders the rate once the host sends the cache buckets', async () => {
@@ -157,6 +160,7 @@ describe('model usage section', () => {
     const section = modelSection(container)
     const firstRate = topRows(section)[0]!.querySelector('span[class*="modelHitRate"]')
     expect(firstRate?.textContent ?? '').toContain('hitRateShort')
+    expect(firstRate?.getAttribute('title')).toBe('modelHitRateHint')
   })
 
   it('prints the token volume compact, like the session list and the ring centre', async () => {

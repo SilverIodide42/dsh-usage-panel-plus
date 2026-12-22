@@ -143,12 +143,44 @@ export function shortSessionId(session: string): string {
   return rest.length > head.length ? `${prefix}${head}…` : `${prefix}${head}`
 }
 
+/** Calendar parts of one epoch in an IANA timezone (null when the runtime
+ *  cannot format that zone — callers then fall back to the browser's local
+ *  getters, matching the pre-timezone behaviour). */
+function zonedParts(ms: number, timeZone: string): { y: number; m: number; d: number; h: number; min: number; s: number } | null {
+  if (timeZone === '' || !Number.isFinite(ms)) return null
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(ms))
+    const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? ''
+    const [y, m, d, h, min, s] = [get('year'), get('month'), get('day'), get('hour'), get('minute'), get('second')].map(Number)
+    if (![y, m, d, h, min, s].every((n) => n !== undefined && Number.isFinite(n))) return null
+    return { y: y!, m: m!, d: d!, h: h!, min: min!, s: s! }
+  } catch {
+    return null
+  }
+}
+
 /** A short local date from epoch milliseconds: `MM-DD` inside the current
  *  calendar year, `YYYY-MM-DD` outside it (the year is redundant noise for a
  *  range this recent). 0 / a non-date renders as an em dash — the "no sample
  *  in range" case. */
-export function shortDate(ms: number, now: Date = new Date()): string {
+export function shortDate(ms: number, now: Date = new Date(), timeZone?: string): string {
   if (!Number.isFinite(ms) || ms <= 0) return '—'
+  const zoned = timeZone !== undefined ? zonedParts(ms, timeZone) : null
+  if (zoned !== null) {
+    const nowParts = zonedParts(now.getTime(), timeZone!)
+    const mm = String(zoned.m).padStart(2, '0')
+    const dd = String(zoned.d).padStart(2, '0')
+    return nowParts !== null && zoned.y === nowParts.y ? `${mm}-${dd}` : `${String(zoned.y).padStart(4, '0')}-${mm}-${dd}`
+  }
   const d = new Date(ms)
   const time = d.getTime()
   if (!Number.isFinite(time)) return '—'
@@ -162,10 +194,16 @@ export function clockTime(d: Date): string {
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
 }
 
-/** A local `YYYY-MM-DD HH:MM:SS` for CSV rows (readable in Excel); the
- *  same 0 / invalid rule as {@link shortDate}, but an empty cell. */
-export function dateTimeText(ms: number): string {
+/** A host-local `YYYY-MM-DD HH:MM:SS` for CSV rows (readable in Excel); the
+ *  same 0 / invalid rule as {@link shortDate}, but an empty cell. Without a
+ *  timezone it uses the browser's local clock (pre-meta fallback). */
+export function dateTimeText(ms: number, timeZone?: string): string {
   if (!Number.isFinite(ms) || ms <= 0) return ''
+  const zoned = timeZone !== undefined ? zonedParts(ms, timeZone) : null
+  if (zoned !== null) {
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    return `${String(zoned.y).padStart(4, '0')}-${pad(zoned.m)}-${pad(zoned.d)} ${pad(zoned.h)}:${pad(zoned.min)}:${pad(zoned.s)}`
+  }
   const d = new Date(ms)
   if (!Number.isFinite(d.getTime())) return ''
   const mm = String(d.getMonth() + 1).padStart(2, '0')

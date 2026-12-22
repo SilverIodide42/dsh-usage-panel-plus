@@ -19,9 +19,9 @@ import type { UsageStatsRange } from '../wire.ts';
 export declare const CSV_BOM = "\uFEFF";
 /** Every column, in the order the sheet shows them. The per-scope shapes are
  *  subsets of this list (see the {@link CSV_ROW_FIELDS} table below). */
-export declare const CSV_COLUMNS: readonly ["scope", "from", "to", "tokens", "requests", "turns", "sessionCount", "activeDays", "cacheHit", "cacheMiss", "day", "total", "model", "provider", "percent", "session", "title", "lastSeen", "topModel"];
+export declare const CSV_COLUMNS: readonly ["scope", "granularity", "from", "to", "tokens", "requests", "turns", "sessionCount", "activeDays", "cacheHit", "cacheMiss", "sessionsReturned", "sessionsTotal", "sessionsTruncated", "day", "hour", "bucket", "total", "model", "provider", "percent", "session", "title", "lastSeen", "topModel", "note"];
 export type CsvColumn = (typeof CSV_COLUMNS)[number];
-export type CsvScope = 'summary' | 'day' | 'model' | 'provider' | 'session';
+export type CsvScope = 'summary' | 'notice' | 'day' | 'model' | 'provider' | 'session';
 /**
  * Build the CSV text for one aggregate (BOM NOT included — the caller prefixes
  * it at download time; see {@link CSV_BOM}).
@@ -29,7 +29,11 @@ export type CsvScope = 'summary' | 'day' | 'model' | 'provider' | 'session';
  * @returns the CSV body, rows separated by CRLF (the line ending Excel and
  *   every Windows spreadsheet expects).
  */
-export declare function buildCsv(stats: UsageStatsRange): string;
+export interface BuildCsvOptions {
+    /** Host IANA timezone for `lastSeen` values; omitted = browser local. */
+    timeZone?: string;
+}
+export declare function buildCsv(stats: UsageStatsRange, options?: BuildCsvOptions): string;
 /** The download name for one aggregate: `dsh-usage-<from>_<to>.csv`. The
  *  range is already ISO (`YYYY-MM-DD`), so the name sorts chronologically. */
 export declare function csvFileName(stats: Pick<UsageStatsRange, 'from' | 'to'>): string;

@@ -28,6 +28,15 @@ function isMissingRecord(err: unknown): boolean {
   return err instanceof Error && /no record .* to update/.test(err.message)
 }
 
+function isJournalRow(row: unknown): row is UsageJournalRow {
+  if (row === null || typeof row !== 'object') return false
+  const value = row as Partial<UsageJournalRow>
+  return typeof value.key === 'string'
+    && typeof value.session === 'string'
+    && typeof value.target === 'string'
+    && typeof value.snapshot === 'string'
+}
+
 /** The counters both tables carry: one model's usage over one bucket. */
 export interface UsageCounters {
   provider: string
@@ -100,6 +109,38 @@ export interface UsageSessionMetaRow {
   updatedAt: number
 }
 
+/** How far one external session log has been folded into the day/hour tables
+ *  (and, on a fresh pass, the session table). `count` is the inspected event
+ *  array length; `lastSeq` the highest event seq seen. Optional stat fields
+ *  let an unchanged quiet log skip a full read on later catch-up ticks. */
+export interface FoldedEventFrontier {
+  count: number
+  lastSeq: number
+  mtimeMs?: number
+  size?: number
+}
+
+/** One write-ahead journal row for an in-flight backfill batch. `snapshot`
+ *  is JSON: affected keys with their pre-write row values (or null). */
+export const usageJournalRowSchema = z.object({
+  key: z.string(),
+  session: z.string(),
+  target: z.string(),
+  snapshot: z.string(),
+})
+
+export type UsageJournalRow = z.infer<typeof usageJournalRowSchema>
+
+type BackfillTarget = 'all' | 'hours' | 'sessions'
+
+interface JournalSnapshot {
+  target: BackfillTarget
+  dayRows?: Array<[string, UsageDayRow | null]>
+  hourRows?: Array<[string, UsageHourRow | null]>
+  sessionRows?: Array<[string, UsageSessionRow | null]>
+  expectedFrontier?: FoldedEventFrontier
+}
+
 export const usageSessionRowSchema = z.object({
   session: z.string(),
   day: z.string(),
@@ -160,6 +201,15 @@ export const usageHistoryDomain = defineDomain({
       // sessions replay their whole pre-boot log). A store whose marker is
       // older than the code force-rebuilds the session tables once.
       sessionsCoverage: z.number().optional(),
+      // Per-session event-log frontier for quiet sessions owned by another
+      // DSH process. Lets catch-up fold only appended events instead of
+      // skipping the session forever once it is in `backfilledSessions`.
+      foldedEventFrontiers: z.record(z.string(), z.object({
+        count: z.number(),
+        lastSeq: z.number(),
+        mtimeMs: z.number().optional(),
+        size: z.number().optional(),
+      })).optional(),
       // Set once the legacy `usage_history` domain has been folded into this
       // one. Without a persisted marker the import would repeat on every boot.
       legacyImported: z.boolean().optional(),
@@ -180,6 +230,10 @@ export const usageHistoryDomain = defineDomain({
     hours: domainTable<string, UsageHourRow>(usageHourRowSchema),
     sessions: domainTable<string, UsageSessionRow>(usageSessionRowSchema),
     session_meta: domainTable<string, UsageSessionMetaRow>(usageSessionMetaRowSchema),
+    // Write-ahead baseline snapshots for backfill batches. A row survives only
+    // until the batch's cursor commit lands; open-time recovery rolls back
+    // any uncommitted rows and deletes committed journal entries.
+    journal: domainTable<string, UsageJournalRow>(usageJournalRowSchema),
   },
 })
 
@@ -210,6 +264,7 @@ interface UsageCursor {
   sessionsLiveFirstSeq?: Record<string, number>
   sessionsReady?: boolean
   sessionsCoverage?: number
+  foldedEventFrontiers?: Record<string, FoldedEventFrontier>
 }
 
 /** The session-dimension coverage rule version (see the cursor field). Bump
@@ -222,6 +277,7 @@ export class UsageStore {
   private hourTable: UsageKvTable<string, UsageHourRow> | null = null
   private sessionTable: UsageKvTable<string, UsageSessionRow> | null = null
   private sessionMetaTable: UsageKvTable<string, UsageSessionMetaRow> | null = null
+  private journalTable: UsageKvTable<string, UsageJournalRow> | null = null
   private domainHandle: UsageDomain | null = null
   private ready: Promise<void>
   /** Set when the domain could not be opened (already-open race, corrupted
@@ -271,6 +327,13 @@ export class UsageStore {
     this.hourTable = domain.table('hours') as UsageKvTable<string, UsageHourRow>
     this.sessionTable = domain.table('sessions') as UsageKvTable<string, UsageSessionRow>
     this.sessionMetaTable = domain.table('session_meta') as UsageKvTable<string, UsageSessionMetaRow>
+    // Older hand-written test domains may not know the journal table yet;
+    // production domains always expose it (declared in usageHistoryDomain).
+    try {
+      this.journalTable = (domain.table('journal') as UsageKvTable<string, UsageJournalRow> | undefined) ?? null
+    } catch {
+      this.journalTable = null
+    }
     // One-time rebuild of pre-cursor rows (≤0.1.1 wrote the old request
     // semantics and no turns at all): rows paired with a completely empty
     // cursor cannot be told apart from a half-written new-world store, and
@@ -280,13 +343,20 @@ export class UsageStore {
     // always meet an empty cursor here. Running inside ready() means every
     // later record, mark, or cursor read — including the live listener's
     // first writes — lands after the decision, so no ordering race exists.
-    const value = domain.global?.get() as { backfilledSessions?: string[]; legacyImported?: boolean } | undefined
+    const value = domain.global?.get() as UsageCursor | undefined
     const cursorEmpty = (value?.backfilledSessions?.length ?? 0) === 0
-    if (cursorEmpty && this.table.keys().next().done === false) {
+    const hasAnyRows = [this.table, this.hourTable, this.sessionTable, this.sessionMetaTable, this.journalTable]
+      .some((table) => table !== null && table.keys().next().done === false)
+    if (cursorEmpty && hasAnyRows) {
       for (const key of [...this.table.keys()]) await this.table.delete(key)
       for (const key of [...(this.hourTable?.keys() ?? [])]) await this.hourTable?.delete(key)
       for (const key of [...(this.sessionTable?.keys() ?? [])]) await this.sessionTable?.delete(key)
       for (const key of [...(this.sessionMetaTable?.keys() ?? [])]) await this.sessionMetaTable?.delete(key)
+      await this.clearJournal()
+    } else if (!cursorEmpty) {
+      // A crash mid-backfill leaves uncommitted rows + a journal entry. Restore
+      // the pre-batch rows before any scan, so retry replays from a clean slate.
+      await this.recoverPendingJournal(value)
     }
     // Import the legacy `usage_history` domain once. This plugin ships under a
     // NEW domain name, so a fresh install rebuilds only the sessions whose logs
@@ -460,12 +530,26 @@ export class UsageStore {
   /** Persist session ids as replayed (merges into the cursor). Calls are
    *  serialized through {@link markChain} so concurrent workers never lose
    *  each other's ids in a get→set interleaving. */
-  async markSeenSessions(ids: Iterable<string>): Promise<void> {
-    const write = this.markChain.then(async () => {
+  async markSeenSessions(
+    ids: Iterable<string>,
+    frontiers?: Iterable<readonly [string, FoldedEventFrontier]>,
+    options?: { hours?: boolean; sessions?: boolean },
+  ): Promise<void> {
+    const idList = [...ids]
+    const frontierList = frontiers === undefined ? [] : [...frontiers]
+    return this.serializeWrite(async () => {
       await this.ready
       const value = this.requireCursor()
       const seen = new Set(value.backfilledSessions ?? [])
-      for (const id of ids) seen.add(id)
+      const hoursSeen = options?.hours === true ? new Set(value.hoursBackfilledSessions ?? []) : null
+      const sessionsSeen = options?.sessions === true ? new Set(value.sessionsBackfilledSessions ?? []) : null
+      for (const id of idList) {
+        seen.add(id)
+        hoursSeen?.add(id)
+        sessionsSeen?.add(id)
+      }
+      const folded = { ...(value.foldedEventFrontiers ?? {}) }
+      for (const [id, frontier] of frontierList) folded[id] = frontier
       // Spread the whole cursor: the hour cursors live in the same global, so
       // a day-cursor write that rebuilt the object field-by-field would erase
       // the upgrade pass's progress and rerun it on every boot.
@@ -473,15 +557,14 @@ export class UsageStore {
         ...value,
         backfilledSessions: [...seen],
         liveFirstSeq: value.liveFirstSeq ?? {},
+        ...(hoursSeen === null ? {} : { hoursBackfilledSessions: [...hoursSeen] }),
+        ...(sessionsSeen === null ? {} : { sessionsBackfilledSessions: [...sessionsSeen] }),
+        ...(frontierList.length > 0 ? { foldedEventFrontiers: folded } : {}),
       })
+      await this.deleteJournalEntries('all', idList)
+      if (hoursSeen !== null) await this.deleteJournalEntries('hours', idList)
+      if (sessionsSeen !== null) await this.deleteJournalEntries('sessions', idList)
     })
-    // Keep the chain alive regardless of failure: one rejected write must
-    // not poison every later mark (the caller observes the rejection).
-    this.markChain = write.then(
-      () => undefined,
-      () => undefined,
-    )
-    return write
   }
 
   /** Record the first LIVE-observed seq per session (merges; the EARLIEST
@@ -532,22 +615,19 @@ export class UsageStore {
   /** Persist hour-table replay progress (merges; serialized on the same
    *  chain as every other cursor write). */
   async markHoursSeenSessions(ids: Iterable<string>): Promise<void> {
-    const write = this.markChain.then(async () => {
+    const idList = [...ids]
+    return this.serializeWrite(async () => {
       await this.ready
       const value = this.requireCursor()
       const seen = new Set(value.hoursBackfilledSessions ?? [])
-      for (const id of ids) seen.add(id)
+      for (const id of idList) seen.add(id)
       await this.domainHandle?.global?.set({
         ...value,
         backfilledSessions: value.backfilledSessions ?? [],
         hoursBackfilledSessions: [...seen],
       })
+      await this.deleteJournalEntries('hours', idList)
     })
-    this.markChain = write.then(
-      () => undefined,
-      () => undefined,
-    )
-    return write
   }
 
   /** Record the hour-table live boundary per session (earliest wins). */
@@ -620,22 +700,19 @@ export class UsageStore {
   /** Persist session-table replay progress (merges; serialized on the same
    *  chain as every other cursor write). */
   async markSessionsSeenSessions(ids: Iterable<string>): Promise<void> {
-    const write = this.markChain.then(async () => {
+    const idList = [...ids]
+    return this.serializeWrite(async () => {
       await this.ready
       const value = this.requireCursor()
       const seen = new Set(value.sessionsBackfilledSessions ?? [])
-      for (const id of ids) seen.add(id)
+      for (const id of idList) seen.add(id)
       await this.domainHandle?.global?.set({
         ...value,
         backfilledSessions: value.backfilledSessions ?? [],
         sessionsBackfilledSessions: [...seen],
       })
+      await this.deleteJournalEntries('sessions', idList)
     })
-    this.markChain = write.then(
-      () => undefined,
-      () => undefined,
-    )
-    return write
   }
 
   /** Record the session-table live boundary per session (earliest wins). */
@@ -699,6 +776,30 @@ export class UsageStore {
     return this.cursor()?.sessionsCoverage ?? 0
   }
 
+  /** Last cleanly folded event-log frontier per external session. */
+  async foldedEventFrontiers(): Promise<Map<string, FoldedEventFrontier>> {
+    await this.ready
+    return new Map(Object.entries(this.cursor()?.foldedEventFrontiers ?? {}))
+  }
+
+  /** Commit a tail fold's new frontier (and release its write-ahead journal). */
+  async markFoldedEventFrontiers(entries: Iterable<readonly [string, FoldedEventFrontier]>): Promise<void> {
+    const list = [...entries]
+    if (list.length === 0) return
+    return this.serializeWrite(async () => {
+      await this.ready
+      const value = this.requireCursor()
+      const merged = { ...(value.foldedEventFrontiers ?? {}) }
+      for (const [id, frontier] of list) merged[id] = frontier
+      await this.domainHandle?.global?.set({
+        ...value,
+        backfilledSessions: value.backfilledSessions ?? [],
+        foldedEventFrontiers: merged,
+      })
+      await this.deleteJournalEntries('all', list.map(([id]) => id))
+    })
+  }
+
   /** Drop the session dimension's rows and cursors so the next sessions pass
    *  replays every persisted log from scratch under the current rules.
    *
@@ -708,7 +809,7 @@ export class UsageStore {
    *  too — a stale prefix boundary from an older boot would otherwise cap a
    *  live session's replay and re-create the very gap this rebuild heals. */
   async resetSessionsForRebuild(): Promise<void> {
-    const write = this.markChain.then(async () => {
+    return this.serializeWrite(async () => {
       await this.ready
       const table = this.requireSessionTable()
       const value = this.requireCursor()
@@ -723,12 +824,8 @@ export class UsageStore {
         sessionsCoverage: 0,
       })
       for (const key of [...table.keys()]) await table.delete(key)
+      await this.clearJournal('sessions')
     })
-    this.markChain = write.then(
-      () => undefined,
-      () => undefined,
-    )
-    return write
   }
 
   /** Drop every row and the whole cursor, re-bounding each named session at
@@ -747,7 +844,28 @@ export class UsageStore {
    *  usable watermark carry the -1 sentinel (replay nothing — never risk a
    *  duplicate). */
   async reset(boundaries?: ReadonlyMap<string, number>): Promise<void> {
-    const write = this.markChain.then(async () => {
+    return this.serializeWrite(() => this.resetLocked(boundaries))
+  }
+
+  /** Like reset(), but capture the live-session watermarks SYNCHRONOUSLY at
+   *  call time (the caller awaits readyPromise first), before this reset is
+   *  enqueued on the write barrier. Records already in flight are ahead of the
+   *  reset in the FIFO barrier and below these watermarks → wiped and rebuilt
+   *  by the rescan. Records for events arriving after this synchronous capture
+   *  are enqueued BEHIND the reset and at/above the watermarks → they apply
+   *  after the wipe and stay live-owned. This is why the callback must be
+   *  synchronous: any await here would let an event commit its seq into the
+   *  handle before capture while its record queues after the reset (double
+   *  count). */
+  resetWithBoundaries(
+    buildBoundaries: (previous: ReadonlyMap<string, number>) => ReadonlyMap<string, number>,
+  ): Promise<void> {
+    const previous = new Map(Object.entries(this.cursor()?.liveFirstSeq ?? {}))
+    const boundaries = buildBoundaries(previous)
+    return this.serializeWrite(() => this.resetLocked(boundaries))
+  }
+
+  private async resetLocked(boundaries?: ReadonlyMap<string, number>): Promise<void> {
       await this.ready
       const table = this.requireTable()
       const hourTable = this.requireHourTable()
@@ -777,17 +895,13 @@ export class UsageStore {
         sessionsLiveFirstSeq: { ...liveFirstSeq },
         sessionsReady: false,
         sessionsCoverage: 0,
+        foldedEventFrontiers: {},
       })
       for (const key of [...table.keys()]) await table.delete(key)
       for (const key of [...hourTable.keys()]) await hourTable.delete(key)
       for (const key of [...sessionTable.keys()]) await sessionTable.delete(key)
       for (const key of [...sessionMetaTable.keys()]) await sessionMetaTable.delete(key)
-    })
-    this.markChain = write.then(
-      () => undefined,
-      () => undefined,
-    )
-    return write
+      await this.clearJournal()
   }
 
   /** Opens the domain (lazily awaited by every operation). */
@@ -831,6 +945,97 @@ export class UsageStore {
     return this.sessionMetaTable
   }
 
+  /** Remove the journal rows whose batch a committed cursor mark just made
+   *  durable. A failure here leaves them for open-time cleanup. */
+  private async deleteJournalEntries(target: BackfillTarget, ids: readonly string[]): Promise<void> {
+    const journal = this.journalTable
+    if (journal === null) return
+    for (const id of ids) {
+      const key = `${target}|${id}`
+      if (isJournalRow(journal.get(key))) await journal.delete(key)
+    }
+  }
+
+  /** Delete every journal-shaped row (test harnesses sometimes alias every
+   *  table name onto the day table; ordinary day rows must be left alone). */
+  private async clearJournal(target?: BackfillTarget): Promise<void> {
+    const journal = this.journalTable
+    if (journal === null) return
+    for (const [key, row] of [...journal.entries()]) {
+      if (isJournalRow(row) && (target === undefined || row.target === target)) await journal.delete(key)
+    }
+  }
+
+  /** Whether a journal row's batch is already committed according to the
+   *  cursor that survived a crash. New sessions commit via their seen set; a
+   *  tail fold commits via the expected per-session event frontier. */
+  private journalCommitted(value: UsageCursor | undefined, row: UsageJournalRow, snapshot: JournalSnapshot): boolean {
+    if (snapshot.expectedFrontier !== undefined) {
+      const current = value?.foldedEventFrontiers?.[row.session]
+      return current !== undefined
+        && current.count >= snapshot.expectedFrontier.count
+        && current.lastSeq >= snapshot.expectedFrontier.lastSeq
+    }
+    const seen = row.target === 'all'
+      ? value?.backfilledSessions
+      : row.target === 'hours'
+        ? value?.hoursBackfilledSessions
+        : value?.sessionsBackfilledSessions
+    return (seen ?? []).includes(row.session)
+  }
+
+  /** Corrupt/torn journal snapshots are fail-closed: without the baseline we
+   *  cannot safely roll back or take a new baseline over partial rows. */
+  private parseJournalSnapshot(key: string, row: UsageJournalRow): JournalSnapshot {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(row.snapshot)
+    } catch {
+      throw new Error(`usage store: corrupt pending journal '${key}'`)
+    }
+    const snapshot = parsed as Partial<JournalSnapshot> | null
+    if (snapshot === null || typeof snapshot !== 'object'
+      || snapshot.target !== row.target
+      || !Array.isArray(snapshot.dayRows)
+      || !Array.isArray(snapshot.hourRows)
+      || !Array.isArray(snapshot.sessionRows)) {
+      throw new Error(`usage store: corrupt pending journal '${key}'`)
+    }
+    return snapshot as JournalSnapshot
+  }
+
+  /** Put/delete exactly the rows a pending batch touched back to its baseline. */
+  private async restoreSnapshot(snapshot: JournalSnapshot): Promise<void> {
+    const day = this.requireTable()
+    const hour = this.requireHourTable()
+    const session = this.requireSessionTable()
+    for (const [key, row] of snapshot.dayRows ?? []) {
+      if (row === null) await day.delete(key)
+      else await day.put(key, row)
+    }
+    for (const [key, row] of snapshot.hourRows ?? []) {
+      if (row === null) await hour.delete(key)
+      else await hour.put(key, row)
+    }
+    for (const [key, row] of snapshot.sessionRows ?? []) {
+      if (row === null) await session.delete(key)
+      else await session.put(key, row)
+    }
+  }
+
+  /** Startup recovery: roll back every uncommitted backfill batch and drop
+   *  journal rows for batches whose cursor commit already landed. */
+  private async recoverPendingJournal(value: UsageCursor | undefined): Promise<void> {
+    const journal = this.journalTable
+    if (journal === null) return
+    for (const [key, row] of [...journal.entries()]) {
+      if (!isJournalRow(row)) continue
+      const snapshot = this.parseJournalSnapshot(key, row)
+      if (!this.journalCommitted(value, row, snapshot)) await this.restoreSnapshot(snapshot)
+      await journal.delete(key)
+    }
+  }
+
   /** Fold one atomic usage sample (a completed call or a turn marker) into
    *  the day's row, and into the matching hour row when the sample carries an
    *  hour key. Turn markers carry no model attribution (reasonix records them
@@ -845,6 +1050,17 @@ export class UsageStore {
    *  a day row that lands while its hour row fails only shortens the hourly
    *  view, which is derived data. */
   async record(sample: UsageSample): Promise<void> {
+    return this.serializeWrite(async () => {
+      await this.recordDayUnlocked(sample)
+      if (sample.hour !== undefined) await this.recordHourUnlocked(sample)
+      // The session row is the only place the conversation dimension is kept.
+      // A sample without a session id (title calls stay session-less by design,
+      // exactly like reasonix) contributes to the day/hour aggregate only.
+      if (sample.session !== undefined && sample.session !== '') await this.recordSessionUnlocked(sample)
+    })
+  }
+
+  private async recordDayUnlocked(sample: UsageSample): Promise<void> {
     await this.ready
     const target = this.targetsOf(sample)
     await this.recordInto(
@@ -853,17 +1069,16 @@ export class UsageStore {
       emptyDayRow(sample.day, target.provider, target.model),
       sample,
     )
-    if (sample.hour !== undefined) await this.recordHours(sample)
-    // The session row is the only place the conversation dimension is kept.
-    // A sample without a session id (title calls stay session-less by design,
-    // exactly like reasonix) contributes to the day/hour aggregate only.
-    if (sample.session !== undefined && sample.session !== '') await this.recordSession(sample)
   }
 
   /** Fold a sample into the HOUR table only. The upgrade pass uses this: the
    *  day cursors are already advanced, so replaying through `record()` would
    *  double every day row. */
   async recordHours(sample: UsageSample): Promise<void> {
+    return this.serializeWrite(() => this.recordHourUnlocked(sample))
+  }
+
+  private async recordHourUnlocked(sample: UsageSample): Promise<void> {
     await this.ready
     const hour = sample.hour
     if (hour === undefined) throw new Error('usage store: recordHours needs sample.hour')
@@ -880,6 +1095,10 @@ export class UsageStore {
    *  pass uses this: the older cursors are already advanced, so replaying
    *  through `record()` would double the day and hour rows. */
   async recordSession(sample: UsageSample): Promise<void> {
+    return this.serializeWrite(() => this.recordSessionUnlocked(sample))
+  }
+
+  private async recordSessionUnlocked(sample: UsageSample): Promise<void> {
     await this.ready
     const session = sample.session
     if (session === undefined || session === '') throw new Error('usage store: recordSession needs sample.session')
@@ -897,20 +1116,108 @@ export class UsageStore {
    *  the row on every observation. */
   async recordSessionTitle(session: string, title: string): Promise<void> {
     if (session === '' || title === '') return
-    await this.ready
-    const table = this.requireSessionMetaTable()
-    const now = Date.now()
-    await this.serializeRow(`title:${session}`, async () => {
-      const apply = (cur: UsageSessionMetaRow | undefined): UsageSessionMetaRow => {
-        if (cur !== undefined && cur.title === title) return cur
-        return { session, title, updatedAt: now }
+    return this.serializeWrite(async () => {
+      await this.ready
+      const table = this.requireSessionMetaTable()
+      const now = Date.now()
+      await this.serializeRow(`title:${session}`, async () => {
+        const apply = (cur: UsageSessionMetaRow | undefined): UsageSessionMetaRow => {
+          if (cur !== undefined && cur.title === title) return cur
+          return { session, title, updatedAt: now }
+        }
+        try {
+          await table.update(session, apply)
+        } catch (err) {
+          if (isMissingRecord(err)) {
+            await table.put(session, apply(undefined))
+            return
+          }
+          throw err
+        }
+      })
+    })
+  }
+
+  /** Apply one session's staged backfill samples under the process-wide write
+   *  barrier with a write-ahead baseline snapshot. If any row write fails the
+   *  affected rows are restored to their exact pre-batch values, so a retry
+   *  never replays a partial batch. The journal row stays until the caller's
+   *  cursor commit lands (markSeenSessions / markFoldedEventFrontiers); a
+   *  crash before that commit is rolled back by initialize() on next open. */
+  async applySessionSamples(
+    session: string,
+    samples: readonly UsageSample[],
+    target: BackfillTarget,
+    expectedFrontier?: FoldedEventFrontier,
+  ): Promise<void> {
+    if (samples.length === 0) return
+    return this.serializeWrite(async () => {
+      await this.ready
+      const dayTable = this.requireTable()
+      const hourTable = this.requireHourTable()
+      const sessionTable = this.requireSessionTable()
+      const journal = this.journalTable
+      if (journal === null) throw new Error('usage store not ready')
+      const journalKey = `${target}|${session}`
+      // A previous attempt's rollback may itself have failed transiently.
+      // Never build a new baseline on top of its partial rows: roll it back
+      // (or just drop a committed stale entry) before taking a fresh snapshot.
+      const existing = journal.get(journalKey)
+      if (isJournalRow(existing)) {
+        const previous = this.parseJournalSnapshot(journalKey, existing)
+        if (!this.journalCommitted(this.cursor(), existing, previous)) await this.restoreSnapshot(previous)
+        await journal.delete(journalKey)
       }
+      const dayKeys = new Set<string>()
+      const hourKeys = new Set<string>()
+      const sessionKeys = new Set<string>()
+      for (const sample of samples) {
+        const targetRow = this.targetsOf(sample)
+        if (target === 'all' || target === 'sessions') {
+          if (target === 'all') dayKeys.add(dayRowKey(sample.day, targetRow.provider, targetRow.model))
+          if (sample.hour !== undefined && target === 'all') hourKeys.add(hourRowKey(sample.hour, targetRow.provider, targetRow.model))
+          if (sample.session !== undefined && sample.session !== '') {
+            sessionKeys.add(sessionRowKey(sample.session, sample.day, targetRow.provider, targetRow.model))
+          } else if (target === 'sessions') {
+            throw new Error('usage store: applySessionSamples(sessions) needs sample.session')
+          }
+        }
+        if (target === 'hours') {
+          if (sample.hour === undefined) throw new Error('usage store: applySessionSamples(hours) needs sample.hour')
+          hourKeys.add(hourRowKey(sample.hour, targetRow.provider, targetRow.model))
+        }
+      }
+      const snapshot: JournalSnapshot = {
+        target,
+        dayRows: [...dayKeys].map((key) => [key, dayTable.get(key) ?? null]),
+        hourRows: [...hourKeys].map((key) => [key, hourTable.get(key) ?? null]),
+        sessionRows: [...sessionKeys].map((key) => [key, sessionTable.get(key) ?? null]),
+        ...(expectedFrontier === undefined ? {} : { expectedFrontier }),
+      }
+      await journal.put(journalKey, {
+        key: journalKey,
+        session,
+        target,
+        snapshot: JSON.stringify(snapshot),
+      })
       try {
-        await table.update(session, apply)
+        for (const sample of samples) {
+          if (target === 'all') {
+            await this.recordDayUnlocked(sample)
+            if (sample.hour !== undefined) await this.recordHourUnlocked(sample)
+            if (sample.session !== undefined && sample.session !== '') await this.recordSessionUnlocked(sample)
+          } else if (target === 'hours') {
+            await this.recordHourUnlocked(sample)
+          } else {
+            await this.recordSessionUnlocked(sample)
+          }
+        }
       } catch (err) {
-        if (isMissingRecord(err)) {
-          await table.put(session, apply(undefined))
-          return
+        try {
+          await this.restoreSnapshot(snapshot)
+          await journal.delete(journalKey)
+        } catch {
+          // Journal remains: next open() retries the idempotent restore.
         }
         throw err
       }
@@ -923,6 +1230,18 @@ export class UsageStore {
     const out = new Map<string, string>()
     for (const [, row] of this.requireSessionMetaTable().entries()) {
       if (row.title !== '') out.set(row.session, row.title)
+    }
+    return out
+  }
+
+  /** All current session-table rows for one session (legacy-tail migration
+   *  compares their totals with a full-log fold to infer the already folded
+   *  prefix when an old store has a seen id but no event frontier). */
+  async sessionRowsForSession(session: string): Promise<UsageSessionRow[]> {
+    await this.ready
+    const out: UsageSessionRow[] = []
+    for (const [, row] of this.requireSessionTable().entries()) {
+      if (row.session === session) out.push(row)
     }
     return out
   }
@@ -947,6 +1266,16 @@ export class UsageStore {
     void tail.finally(() => {
       if (this.recordChains.get(key) === tail) this.recordChains.delete(key)
     })
+    return next
+  }
+
+  /** One process-wide FIFO write barrier for row batches, cursor marks and
+   *  resets. The storage backend has no multi-row transaction: without this
+   *  barrier a reset's wipe could interleave with live record() calls (or two
+   *  cursor writers could lose one another's updates). */
+  private serializeWrite<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.markChain.then(run, run)
+    this.markChain = next.then(() => undefined, () => undefined)
     return next
   }
 

@@ -20,7 +20,7 @@
 
 ![License](https://img.shields.io/github/license/SilverIodide42/dsh-usage-panel-plus)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)
-![tests](https://img.shields.io/badge/tests-459%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-541%20passing-brightgreen)
 ![node](https://img.shields.io/badge/node-%3E%3D22-blue)
 ![dsh-plugin](https://img.shields.io/badge/dsh-plugin-4D6BFE)
 
@@ -28,7 +28,7 @@
 
 | | 本插件 | 上游 0.3.4 |
 |---|---|---|
-| 包名 / 版本 | `dsh-usage-panel-plus@0.3.1` | `dsh-usage-statistics-panel@0.3.4` |
+| 包名 / 版本 | `dsh-usage-panel-plus@0.3.2` | `dsh-usage-statistics-panel@0.3.4` |
 | bundle id | `dsh-external/dsh-usage-panel-plus` | `dsh-external/dsh-usage-statistics-panel` |
 | 路由前缀 | `/usage-panel-plus/api` | `/usage/api` |
 | 存储域 | `usage_panel_plus` | `usage_history` |
@@ -59,15 +59,15 @@
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit，0 error（strict + noUncheckedIndexedAccess）
-pnpm test          # 构建 + 459 tests / 39 files
+pnpm test          # 构建 + 541 tests / 48 files（Node 24；Node 26 的 experimental localStorage 会干扰 jsdom 用例）
 ```
 
 ### 安装到本机 DSH
 
-作为独立插件安装（包名 `dsh-usage-panel-plus@0.3.1`，与上游 `dsh-usage-statistics-panel` 不冲突）：
+作为独立插件安装（包名 `dsh-usage-panel-plus@0.3.2`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.2
 ```
 
 或从本仓库源码构建后，把产物（`lib/index.js` 宿主半、`lib/client.js` 与
@@ -106,14 +106,16 @@ DSH web 插件的用量统计面板：按天 / 按小时的 Token 趋势、GitHu
 
 ## 功能
 
-- **时间范围**：今日、最近 3 / 7 / 14 / 30 / 90 天、**全部**，或自定义起止日期；今日与最近 3 天按小时汇总，其余按天。「全部」的起点取 store 里最早的一天（不是固定回溯天数），空库时塌缩到今天
+- **时间范围**：今日、最近 3 / 7 / 14 / 30 / 90 天、**全部**，或自定义起止日期；今日与最近 3 天按小时汇总，其余按天。「全部」的起点取 store 里最早的一天（不是固定回溯天数），空库时塌缩到今天。自定义范围使用面板原生风格的浮层月历：打开时预填当前范围、不改变已提交数据；点击起止两天完成草稿（先点结束会自动翻转），禁用未来日期，超过 366 天时内联提示并禁用应用；「应用」后一次性切到自定义范围，取消 / Esc / 点击外部放弃草稿
 - **汇总卡片**：Token 用量（K/M/B 紧凑主值，下方带精确值）、会话数量（**真实会话数**，副标题为完成轮次）、请求数量、活跃天数、平均缓存命中率（附缓存命中绝对量）、最常用模型；每张卡带上一时段环比徽标（无对比窗口时不显示徽标，不写"新增"）
 - **52 周活跃热力图**：每日 token 用量的 GitHub 风格色阶，悬停查看当天明细；数据窗口固定为一年，列数随可用宽度自适应（窄窗口显示较少周数），图表始终左右撑满
 - **Token 趋势**：堆叠柱状图叠加平滑的缓存命中率曲线（Catmull-Rom 样条），今日 / 最近 3 天按小时分桶、其余按天，悬停查看各模型拆分；宽度随容器自适应，始终左右撑满
 - **模型用量**：环形占比图 + 明细列表，**每个模型都独立成行与独立扇区**（没有 "Other" 聚合桶，色板超出后循环复用）；每行显示该模型自己的 token、占比与缓存命中率；圆环直径随可用宽度在 200–280px 间自适应，并与右侧清单垂直居中；列表在固定高度内滚动
 - **供应商用量**：同一结构上移一层——**每个供应商都独立成行**（独立色板，同样没有 "Other"）；悬停任一侧联动另一侧，圆环悬停显示该供应商的全部模型用量；每行可展开该供应商的模型明细
 - **会话用量**：按 token 排序的会话列表，每行给出标题（无标题时用短会话 id）、主模型、token 与占比、缓存命中率、请求数、轮次与最后活跃日期；点开可看该会话内部的模型拆分；超出可视高度在框内滚动，无法归因到模型的请求数如实披露
-- **导出与刷新**：工具栏可一键导出当前范围为 CSV（summary / day / model / provider / session 五种行，UTF-8 BOM + CRLF），或开启 60 秒自动刷新（页面隐藏时自动暂停）
+- **导出与刷新**：工具栏可一键导出当前范围为 CSV（summary / notice / day / model / provider / session 行，UTF-8 BOM + CRLF）。`day` 列始终是 `YYYY-MM-DD`，小时粒度另给 `hour`（HH）与完整 `bucket`（`YYYY-MM-DDTHH`）并带 `granularity`；`lastSeen` 按宿主时区格式化；会话超过服务端返回上限（200）时，summary 带 `sessionsReturned / sessionsTotal / sessionsTruncated` 并在文件头附近写 `notice` 行披露截断，不再静默丢失；日历/热力图按宿主 `today` 运行并拒绝未来日期。或开启 60 秒自动刷新（页面隐藏时自动暂停）
+- **统一工具栏**：右侧「刷新 / 导出 CSV / 自动刷新 / 重建统计」与左侧时间范围共用同一套轨道 + 胶囊样式；自动刷新开启时复用选中范围的浅蓝强调态，重建统计的二次确认保留红色警示，窄屏下按钮按 2 × 2 网格排布
+- **悬停详情**：热力图、Token 趋势、模型环与供应商环统一为「标题 / 指标行 / 模型明细」结构（等宽数字、精确 Token、可换行的模型名、带主题色板的小色块）；顶栏四个操作按钮、六张指标卡标题与环比徽标也通过 `InfoTip` 复用同一套 `ChartTip` 样式，显示「标题 / 说明 / 正文」，键盘聚焦可见并通过 `aria-describedby` 关联；全页面同一时刻只显示一个悬停说明；三语文案全部重写，工具提示会自动避开视口边缘；内容高于面板/视口可用高度时限制最大高度并可在提示内滚动（悬停桥接允许指针移入提示滚动，移出后关闭）
 
 - **底部信息栏增强**：面板底部可开启"精确缓存命中率"（会话底部信息栏的缓存命中率以两位小数显示，如 85.25%）、"会话 Token 明细"（底部信息栏显示总 Token、输入、输入（命中缓存）、输入（未命中缓存）与输出 Token，替代默认的"输入/输出"两项）与"流式吞吐速度"（输出过程中速度读数随每个增量实时刷新为估算值，某一步结束后回到会话累计的精确值；估算以 DeepSeek 公布的字符密度为先验，再用本会话已结算步骤的实测字符/Token 比率校准，读数取最近 2 秒内实际观测到的 Token 增量并做平滑（单帧抖动不会传导到显示），UI 迟发的积压不会被计入，一步中途静默时保持最后一次读数而不是回落到会话平均值）；开关位于"使用统计"面板底部，三个开关同款样式，切换即时生效
 - **历史回扫**：首次启用时枚举并回放既有会话日志；对挂载后才首次观测到的活跃会话，其挂载前的历史会在下一次启动时按事件序号边界回放补全，从安装日起尽量还原历史用量
@@ -125,14 +127,14 @@ DSH web 插件的用量统计面板：按天 / 按小时的 Token 趋势、GitHu
 作为独立插件安装（包名 `dsh-usage-panel-plus`，与上游 `dsh-usage-statistics-panel` 不冲突）：
 
 ```sh
-dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.1
+dsh plugin --profile <name> add dsh-usage-panel-plus@0.3.2
 ```
 
 装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）：client 半的改动 DSH 会热加载，无需重启；仅 host 半（采集/存储/路由）更新时需要重启 DSH。由于包名与版本都独立，市场不会把它当作上游的「升级」，装任一方都不会覆盖另一方。
 
-插件挂载后有两个入口：左侧栏 **新会话** 下方的 **用量面板** 行，或在 **插件** 页里进入 **已安装** → `dsh-usage-panel-plus` 的详情页（卡片与详情页的标题、描述、图标取自本包的 `locale/*.json` 与 `icon.svg`，随界面语言在简体 / 繁体 / 英文之间切换）。两处渲染的是同一个面板；**独立面板左上角有返回按钮**，点击即回到进入它之前的界面（会话、插件页或其它面板）。
+插件挂载后有两个入口：左侧栏 **新会话** 下方的 **用量面板** 行，或在 **插件** 页里进入 **已安装** → `dsh-usage-panel-plus` 的详情页（卡片与详情页的标题、描述、图标取自本包的 `locale/*.json` 与 `icon.svg`，随界面语言在简体 / 繁体 / 英文之间切换）。两处渲染的是同一个面板；独立主面板不绘制顶部标题/返回行，进入后直接显示工具栏与内容（保留 28px 顶部间距）。
 
-**兼容性**：本版本要求 DeepSeek Harness `>= 0.2.3`（`package.json` 的 `engines.dsh`）。`/usage-panel-plus/api` 在宿主 WebServer 注册时显式声明 `auth: 'required'`：DSH 0.2.3 起 WebServer 先做路由准入，只有带有效认证 Peer 的请求才会进入 handler；插件自带的 Host/Origin 信任围栏继续保留作第二层防线。需要更老宿主（`>= 0.1.7-rc.1` 且 `< 0.2.3`）的用户请留在 `0.2.1`。本版本已在 DSH `0.3.0-rc.4` 上实机验证。
+**兼容性**：本版本要求 DeepSeek Harness `>= 0.2.3`（`package.json` 的 `engines.dsh`）。`/usage-panel-plus/api` 在宿主 WebServer 注册时显式声明 `auth: 'required'`：DSH 0.2.3 起 WebServer 先做路由准入，只有带有效认证 Peer 的请求才会进入 handler；插件自带的 Host/Origin 信任围栏继续保留作第二层防线。需要更老宿主（`>= 0.1.7-rc.1` 且 `< 0.2.3`）的用户请留在 `0.2.1`。DSH `0.3.0-rc.4` 的 primitives 已移除 `useAnchoredPosition`：`stat-dialog.ts` 现在自行实现这个小定位 hook（只继续借用仍导出的 `useDismissOnOutsidePointer`），构建产物 `lib/client.js` / `lib/client-registry.js` 不再读取被删除的导出，并已在 rc.4 真实页面打开会话统计弹层验证。
 
 > **已知差异**：官方那两个统计条目会跟随「性能与用量显示」偏好（紧凑档只留速度 / 只留缓存命中），本插件的遮蔽条目不跟随，始终渲染详细读数。该偏好的数据源在 ui-chat 私有的 config form 里，跨插件直读属于易碎耦合，故这里选择不实现——两代宿主上行为一致，并非 `0.2.1-alpha.2` 引入的差异。
 

@@ -116,11 +116,13 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   // rescan share this controller slot, so a rebuild cancels the scan before
   // it and fiber teardown aborts whatever is in flight.
   let scanController: AbortController | null = null
+  let disposed = false
   const rescan = async (): Promise<void> => {
     scanController?.abort()
     const controller = new AbortController()
     scanController = controller
     await store.readyPromise()
+    if (disposed) return
     await collector.backfill(ctx.sessionPersistence, ctx.sessions, controller.signal)
   }
 
@@ -132,6 +134,10 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   // flight; everyone who asked gets its outcome.
   let resetInFlight: Promise<void> | null = null
   const isRebuilding = (): boolean => resetInFlight !== null
+  /** The boot or catch-up cycle currently running, if any. /reset waits for
+   *  it to finish (and those cycles bail at their next await once isRebuilding
+   *  turns true) so a wipe and a periodic scan never interleave their passes. */
+  let activeCycle: Promise<void> | null = null
   const resetAndRescan = (): Promise<void> => {
     if (resetInFlight) return resetInFlight
     resetInFlight = (async () => {
@@ -146,18 +152,27 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
       // boundary, or the -1 sentinel when none exists (replay nothing —
       // never risk a duplicate). Dead sessions get no entry: nothing
       // live-owned is outstanding for them, so a full replay is exact.
-      const previous = await store.liveSequences()
-      const boundaries = new Map<string, number>()
-      for (const handle of ctx.sessions.list()) {
-        const seq = handle.seq
-        if (typeof seq === 'number' && Number.isFinite(seq) && seq >= 0) {
-          boundaries.set(handle.id, seq)
-          continue
+      // Wait for the domain once, then capture every watermark synchronously
+      // when resetWithBoundaries is called. Records already in flight sit
+      // ahead of the reset in the FIFO barrier (their events are below these
+      // watermarks → wiped and replayed); events arriving after this atomic
+      // capture enqueue behind the reset (at/above the watermarks → applied
+      // after the wipe and kept live-owned).
+      await store.readyPromise()
+      while (activeCycle !== null) await activeCycle.catch(() => {})
+      await store.resetWithBoundaries((previous) => {
+        const boundaries = new Map<string, number>()
+        for (const handle of ctx.sessions.list()) {
+          const seq = handle.seq
+          if (typeof seq === 'number' && Number.isFinite(seq) && seq >= 0) {
+            boundaries.set(handle.id, seq)
+            continue
+          }
+          const old = previous.get(handle.id)
+          boundaries.set(handle.id, typeof old === 'number' ? old : -1)
         }
-        const old = previous.get(handle.id)
-        boundaries.set(handle.id, typeof old === 'number' ? old : -1)
-      }
-      await store.reset(boundaries)
+        return boundaries
+      })
       await rescan()
     })().finally(() => {
       resetInFlight = null
@@ -187,12 +202,14 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   // cheap list-and-return rather than a second replay.
   const ensureHourHistory = async (): Promise<void> => {
     await store.readyPromise()
+    if (disposed || isRebuilding()) return
     if (!(await store.hasAnyDayRows())) return
-    if (collector.status.error !== undefined) return
+    if (disposed || isRebuilding()) return
     // The upgrade boundary: a session still open right now must replay its
     // pre-upgrade prefix from the log, and the live path owns everything from
     // this seq on. Same sampling rule as resetAndRescan.
     const previous = await store.hoursLiveSequences()
+    if (disposed || isRebuilding()) return
     const boundaries = new Map<string, number>()
     for (const handle of ctx.sessions.list()) {
       const seq = handle.seq
@@ -204,6 +221,7 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
       boundaries.set(handle.id, typeof old === 'number' ? old : -1)
     }
     await store.markHoursLiveSequences(boundaries)
+    if (disposed || isRebuilding()) return
     scanController?.abort()
     const controller = new AbortController()
     scanController = controller
@@ -219,11 +237,14 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   // one-time reset; ordinary boots only replay unseen sessions.
   const ensureSessionHistory = async (): Promise<void> => {
     await store.readyPromise()
+    if (disposed || isRebuilding()) return
     if (!(await store.hasAnyDayRows())) return
-    if (collector.status.error !== undefined) return
+    if (disposed || isRebuilding()) return
     const coverage = await store.sessionsCoverage()
+    if (disposed || isRebuilding()) return
     if (coverage < SESSION_COVERAGE_VERSION) await store.resetSessionsForRebuild()
     const previous = await store.sessionsLiveSequences()
+    if (disposed || isRebuilding()) return
     const boundaries = new Map<string, number>()
     for (const handle of ctx.sessions.list()) {
       const seq = handle.seq
@@ -235,6 +256,7 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
       boundaries.set(handle.id, typeof old === 'number' ? old : -1)
     }
     await store.markSessionsLiveSequences(boundaries)
+    if (disposed || isRebuilding()) return
     scanController?.abort()
     const controller = new AbortController()
     scanController = controller
@@ -249,18 +271,29 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   // rewrites the whole document per writer), so ONE instance folds the others'
   // sessions from their logs once those logs go quiet.
   const runHistoryCycle = async (): Promise<void> => {
+    if (disposed) return
     await rescan()
+    if (disposed) return
     await ensureHourHistory()
+    if (disposed) return
     await ensureSessionHistory()
   }
   const CATCH_UP_MS_DEFAULT = 5 * 60_000
   const catchUpMs = config.catchUpIntervalMs ?? CATCH_UP_MS_DEFAULT
   let catchingUp = false
+  const runTrackedCycle = (): Promise<void> => {
+    const run = runHistoryCycle()
+    const tracked = run.finally(() => {
+      if (activeCycle === tracked) activeCycle = null
+    })
+    activeCycle = tracked
+    return tracked
+  }
   const catchUp = async (): Promise<void> => {
-    if (catchingUp || collector.running || isRebuilding()) return
+    if (catchingUp || collector.running || isRebuilding() || activeCycle !== null) return
     catchingUp = true
     try {
-      await runHistoryCycle()
+      await runTrackedCycle()
     } catch {
       // Best-effort: a failed tick must not kill the timer; the next one retries.
     } finally {
@@ -269,10 +302,17 @@ export function apply(ctx: Context, config: UsageStatsConfig = {}): void {
   }
 
   ctx.effect(() => {
+    disposed = false
     collector.start()
-    void runHistoryCycle()
+    // Startup is best-effort like a tick: a degraded/unavailable storage domain
+    // must never become an unhandled rejection during host boot.
+    void runTrackedCycle().catch((err: unknown) => {
+      const logger = (ctx as unknown as { logger?: { warn(message: unknown): void } }).logger
+      logger?.warn(err instanceof Error ? err : new Error(String(err)))
+    })
     const timer = catchUpMs > 0 ? setInterval(() => { void catchUp() }, catchUpMs) : null
     return () => {
+      disposed = true
       if (timer !== null) clearInterval(timer)
       scanController?.abort()
     }

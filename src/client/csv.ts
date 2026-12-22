@@ -25,6 +25,8 @@ export const CSV_BOM = '\ufeff'
 export const CSV_COLUMNS = [
   // Which shape this row is.
   'scope',
+  // Trend bucket size this export describes ('day' or 'hour').
+  'granularity',
   // summary
   'from',
   'to',
@@ -35,8 +37,14 @@ export const CSV_COLUMNS = [
   'activeDays',
   'cacheHit',
   'cacheMiss',
-  // day
+  'sessionsReturned',
+  'sessionsTotal',
+  'sessionsTruncated',
+  // day / hour buckets. `day` is always a calendar date (YYYY-MM-DD);
+  // `hour` is HH in hourly mode; `bucket` carries the full key.
   'day',
+  'hour',
+  'bucket',
   'total',
   // model / provider / session
   'model',
@@ -46,17 +54,20 @@ export const CSV_COLUMNS = [
   'title',
   'lastSeen',
   'topModel',
+  // notice (human-readable export limitation / truncation disclosure)
+  'note',
 ] as const
 
 export type CsvColumn = (typeof CSV_COLUMNS)[number]
-export type CsvScope = 'summary' | 'day' | 'model' | 'provider' | 'session'
+export type CsvScope = 'summary' | 'notice' | 'day' | 'model' | 'provider' | 'session'
 
 /** The columns each scope fills. Kept as data (not code) so the export and
  *  the tests read the same contract. */
 const CSV_ROW_FIELDS: Record<CsvScope, readonly CsvColumn[]> = {
-  summary: ['from', 'to', 'tokens', 'requests', 'turns', 'sessionCount', 'activeDays', 'cacheHit', 'cacheMiss'],
-  day: ['day', 'total', 'requests', 'turns', 'cacheHit', 'cacheMiss'],
-  model: ['model', 'provider', 'tokens', 'percent'],
+  summary: ['granularity', 'from', 'to', 'tokens', 'requests', 'turns', 'sessionCount', 'activeDays', 'cacheHit', 'cacheMiss', 'sessionsReturned', 'sessionsTotal', 'sessionsTruncated'],
+  notice: ['note'],
+  day: ['granularity', 'day', 'hour', 'bucket', 'total', 'requests', 'turns', 'cacheHit', 'cacheMiss'],
+  model: ['model', 'provider', 'tokens', 'percent', 'cacheHit', 'cacheMiss'],
   provider: ['provider', 'tokens', 'percent'],
   session: ['session', 'title', 'tokens', 'requests', 'turns', 'lastSeen', 'topModel'],
 }
@@ -66,10 +77,19 @@ type RowValues = Partial<Record<CsvColumn, string | number | null | undefined>>
 
 /** Render one cell, quoting it when it carries a delimiter, a quote or a line
  *  break — Excel's own CSV dialect (RFC 4180): double the quotes, wrap the
- *  cell. Titles routinely carry commas and quotes, so this is not optional. */
+ *  cell. Titles routinely carry commas and quotes, so this is not optional.
+ *
+ *  Text cells that a spreadsheet could interpret as a formula (=, +, -, @,
+ *  including after leading whitespace or a leading tab/CR) are prefixed with
+ *  a single quote, so a crafted session title or model name cannot execute
+ *  as a formula when the export is opened in Excel/Sheets/LibreOffice.
+ *  Numeric cells stay numeric (they are our own aggregates, not user text). */
 function cell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return ''
-  const text = String(value)
+  let text = String(value)
+  if (typeof value === 'string' && (/^[\s]*[=+\-@]/u.test(text) || /^[\t\r]/u.test(text))) {
+    text = `'${text}`
+  }
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
@@ -98,12 +118,20 @@ function percentValue(percent: number): string {
  * @returns the CSV body, rows separated by CRLF (the line ending Excel and
  *   every Windows spreadsheet expects).
  */
-export function buildCsv(stats: UsageStatsRange): string {
+export interface BuildCsvOptions {
+  /** Host IANA timezone for `lastSeen` values; omitted = browser local. */
+  timeZone?: string
+}
+
+export function buildCsv(stats: UsageStatsRange, options: BuildCsvOptions = {}): string {
   const lines: string[] = [CSV_COLUMNS.join(',')]
+  const returned = stats.sessions?.length ?? 0
+  const truncated = stats.sessionCount > returned
 
   // The totals row comes first: a spreadsheet's first data row should answer
   // "what is this file about" before the detail rows start.
   lines.push(row('summary', {
+    granularity: stats.granularity,
     from: stats.from,
     to: stats.to,
     tokens: stats.tokens,
@@ -113,11 +141,23 @@ export function buildCsv(stats: UsageStatsRange): string {
     activeDays: stats.activeDays,
     cacheHit: stats.cacheHit,
     cacheMiss: stats.cacheMiss,
+    sessionsReturned: returned,
+    sessionsTotal: stats.sessionCount,
+    sessionsTruncated: truncated ? 'true' : 'false',
   }))
+  if (truncated) {
+    lines.push(row('notice', {
+      note: `Session rows truncated: exported ${returned} of ${stats.sessionCount} sessions (top sessions by tokens). Summary totals cover all sessions.`,
+    }))
+  }
 
+  const hourly = stats.granularity === 'hour'
   for (const bucket of stats.daily) {
     lines.push(row('day', {
-      day: bucket.day,
+      granularity: stats.granularity,
+      day: bucket.day.slice(0, 10),
+      hour: hourly ? bucket.day.slice(11, 13) : '',
+      bucket: bucket.day,
       total: bucket.total,
       requests: bucket.requests,
       turns: bucket.turns,
@@ -132,6 +172,8 @@ export function buildCsv(stats: UsageStatsRange): string {
       provider: model.provider,
       tokens: model.tokens,
       percent: percentValue(model.percent),
+      cacheHit: model.cacheHit,
+      cacheMiss: model.cacheMiss,
     }))
   }
 
@@ -150,7 +192,7 @@ export function buildCsv(stats: UsageStatsRange): string {
       tokens: session.tokens,
       requests: session.requests,
       turns: session.turns,
-      lastSeen: dateTimeText(session.lastSeen),
+      lastSeen: dateTimeText(session.lastSeen, options.timeZone),
       topModel: session.models[0]?.model ?? '',
     }))
   }
